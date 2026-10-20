@@ -2,7 +2,7 @@
 
 仕様は [task-management-spec.md](task-management-spec.md)、実装方針は [task-management-architecture.md](task-management-architecture.md) を参照。
 
-現在は Phase 1(DB・ドメイン)、REST API、フロントエンド(React SPA)まで実装済み。MCP・OAuth は未実装。
+現在は Phase 1(DB・ドメイン)、REST API、フロントエンド(React SPA)、エージェント向け MCP まで実装済み。Claude コネクタ用の OAuth は未実装。
 
 ## ローカルで動かす
 
@@ -58,6 +58,30 @@ curl -s -X POST $API/tasks/<taskId>/transition -H 'Content-Type: application/jso
 
 タスクを押すと詳細パネルが開き、状態遷移・日付・コメント・Context・履歴を扱える。どの画面でも上部の入力欄から Inbox に追加できる。
 色は「次に動くのが誰か」を表す(青: 人間、紫: エージェント。in_review は人間側)。
+
+## MCP(エージェント向け)
+
+`/mcp` で MCP サーバー(Streamable HTTP、ステートレス)を公開している。認証は REST と同じ Bearer トークン。
+
+```sh
+# エージェントを登録してトークンを発行(token はこのときだけ返る)
+curl -s -X POST http://localhost:5173/api/agents -H 'Content-Type: application/json' -d '{"name":"claude-code"}'
+
+# Claude Code に登録
+claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Authorization: Bearer <token>"
+```
+
+| ツール | 内容 |
+|---|---|
+| `list_standby` | 自分が取得できる standby のタスク |
+| `claim_task` | standby → doing。taskId を省略すると先頭を取る |
+| `get_task` | 詳細・コメント・履歴 |
+| `list_context` / `get_context` | Context の一覧(key と description)と値 |
+| `add_comment` | コメント |
+| `submit_for_review` | doing → in_review |
+| `return_task` | doing → standby(続けられないとき。理由は必須) |
+| `add_to_inbox` | inbox に追加 |
+| `list_next` | 全プロジェクト横断の next |
 
 ## エンドポイント
 
