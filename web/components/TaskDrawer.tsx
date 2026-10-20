@@ -289,16 +289,33 @@ function Comments({
         </ul>
       )}
       <form
-        className="flex gap-2"
+        className="space-y-2"
         onSubmit={(e) => {
           e.preventDefault();
+          if (!body.trim() || add.isPending) return;
           add.mutate({ id: taskId, body }, { onSuccess: () => setBody("") });
         }}
       >
-        <input className={inputClass} placeholder="コメントを書く" value={body} onChange={(e) => setBody(e.target.value)} />
-        <Button type="submit" disabled={!body.trim() || add.isPending}>
-          送信
-        </Button>
+        <textarea
+          className={`${inputClass} resize-y`}
+          rows={3}
+          placeholder="コメントを書く"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            // Enter は改行、Ctrl+Enter(Mac は Cmd+Enter も)で送信。変換中の Enter は無視する
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
+        <div className="flex items-center justify-end gap-3">
+          <span className="text-xs text-muted">Ctrl+Enter で送信</span>
+          <Button type="submit" disabled={!body.trim() || add.isPending}>
+            送信
+          </Button>
+        </div>
       </form>
     </div>
   );
