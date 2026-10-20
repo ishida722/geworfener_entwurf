@@ -1,0 +1,45 @@
+// 状態遷移のルール。DB に依存しないので、フロントエンドからも使う
+import type { ActorType, TaskStatus } from "../db/schema";
+
+export type Rule = { from: TaskStatus; to: TaskStatus; actors: readonly ActorType[] };
+
+const USER_ONLY = ["user"] as const;
+const AGENT_ONLY = ["agent"] as const;
+
+// 許可された遷移の一覧。ここにないものはすべて拒否する
+export const TRANSITIONS: readonly Rule[] = [
+  // 共通
+  { from: "inbox", to: "later", actors: USER_ONLY },
+  { from: "inbox", to: "next", actors: USER_ONLY },
+  { from: "later", to: "next", actors: USER_ONLY },
+  { from: "next", to: "later", actors: USER_ONLY },
+  // エージェント
+  { from: "next", to: "standby", actors: USER_ONLY }, // エージェントに渡す
+  { from: "standby", to: "next", actors: USER_ONLY }, // 取り下げ
+  { from: "standby", to: "doing", actors: AGENT_ONLY }, // 取得(claimTask 経由)
+  { from: "doing", to: "in_review", actors: AGENT_ONLY },
+  { from: "doing", to: "standby", actors: ["user", "agent"] }, // 失敗時の差し戻し
+  { from: "in_review", to: "done", actors: USER_ONLY },
+  { from: "in_review", to: "standby", actors: USER_ONLY }, // レビューNG
+  // 人間
+  { from: "next", to: "doing", actors: USER_ONLY },
+  { from: "doing", to: "next", actors: USER_ONLY }, // 中断
+  { from: "doing", to: "done", actors: USER_ONLY },
+  { from: "done", to: "next", actors: USER_ONLY }, // 再オープン
+  // 手放す・復活
+  ...(["inbox", "later", "next", "standby", "doing", "in_review"] as const).map((from) => ({
+    from,
+    to: "dropped" as const,
+    actors: USER_ONLY,
+  })),
+  { from: "dropped", to: "inbox", actors: USER_ONLY },
+];
+
+export function findRule(from: TaskStatus, to: TaskStatus): Rule | undefined {
+  return TRANSITIONS.find((r) => r.from === from && r.to === to);
+}
+
+// actor が from から遷移できる先の一覧
+export function nextStatuses(from: TaskStatus, actor: ActorType): TaskStatus[] {
+  return TRANSITIONS.filter((r) => r.from === from && r.actors.includes(actor)).map((r) => r.to);
+}

@@ -2,7 +2,7 @@
 
 仕様は [task-management-spec.md](task-management-spec.md)、実装方針は [task-management-architecture.md](task-management-architecture.md) を参照。
 
-現在は Phase 1(DB・ドメイン)と REST API まで実装済み。MCP・OAuth・フロントエンドは未実装。
+現在は Phase 1(DB・ドメイン)、REST API、フロントエンド(React SPA)まで実装済み。MCP・OAuth は未実装。
 
 ## ローカルで動かす
 
@@ -10,14 +10,14 @@
 bun install
 cp .dev.vars.example .dev.vars        # DEV_USER_AUTH="true"(Bearer なしを人間として扱う)
 bun run db:migrate:local              # ローカル D1 にマイグレーションを適用
-bun run dev                           # http://localhost:8787
+bun run dev                           # http://localhost:5173(画面と /api を同じサーバーで配信)
 bun run test                          # Workers ランタイム上でテスト
 ```
 
 ## 操作例
 
 ```sh
-API=http://localhost:8787/api
+API=http://localhost:5173/api
 
 # プロジェクト作成
 curl -s -X POST $API/projects -H 'Content-Type: application/json' \
@@ -46,6 +46,18 @@ curl -s -X POST $API/tasks/<taskId>/transition -H "Authorization: Bearer <token>
 # 人間が承認(差し戻しは {"to":"standby","comment":"..."})
 curl -s -X POST $API/tasks/<taskId>/transition -H 'Content-Type: application/json' -d '{"to":"done"}'
 ```
+
+## 画面
+
+| 画面 | 内容 |
+|---|---|
+| 今日 | 今日の予定、作業中、エージェントからのレビュー待ち、プロジェクト別の次の一手(人間のビュー) |
+| Inbox | 一件ずつプロジェクトを決めて「次にやる / 後で / 捨てる」 |
+| レビュー | エージェントの作業結果を承認・差し戻し |
+| プロジェクト | 警告、進行中 / いつか / 終わったもの、プロジェクトごとのタスク |
+
+タスクを押すと詳細パネルが開き、状態遷移・日付・コメント・Context・履歴を扱える。どの画面でも上部の入力欄から Inbox に追加できる。
+色は「次に動くのが誰か」を表す(青: 人間、紫: エージェント。in_review は人間側)。
 
 ## エンドポイント
 

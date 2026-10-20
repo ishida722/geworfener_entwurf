@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #f7f6f3;
+  --color-surface: #ffffff;
+  --color-sunken: #efede8;
+  --color-ink: #1f1f22;
+  --color-muted: #6b6a66;
+  --color-line: #e2dfd8;
+  /* 次に動くのが人間 / エージェント */
+  --color-user: #2f5d8a;
+  --color-user-soft: #e5edf5;
+  --color-agent: #6a4c9c;
+  --color-agent-soft: #eee8f6;
+  --color-warn: #9a5300;
+  --color-warn-soft: #fbefdc;
+  --color-danger: #a33a3a;
+  --color-ok: #2e7044;
+  --font-sans: "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #19191b;
+    --color-surface: #232326;
+    --color-sunken: #1e1e21;
+    --color-ink: #ececea;
+    --color-muted: #9d9b96;
+    --color-line: #34343a;
+    --color-user: #8db6e0;
+    --color-user-soft: #22303e;
+    --color-agent: #b9a0e3;
+    --color-agent-soft: #2e2740;
+    --color-warn: #e7a85a;
+    --color-warn-soft: #3a2d1c;
+    --color-danger: #e08484;
+    --color-ok: #7cc495;
+  }
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+input,
+select,
+textarea {
+  color: inherit;
+}

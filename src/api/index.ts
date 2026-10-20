@@ -1,3 +1,4 @@
+import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
@@ -45,6 +46,14 @@ const STATUS_BY_CODE: Record<DomainErrorCode, ContentfulStatusCode> = {
   validation: 400,
 };
 
+// 検証エラーの形式を他のエラーとそろえる
+const json = <T extends z.ZodType>(schema: T) =>
+  zValidator("json", schema, (result, c) => {
+    if (!result.success) {
+      return c.json({ error: "validation", issues: result.error.issues }, 400);
+    }
+  });
+
 const ownerType = z.enum(["projects", "tasks"]);
 const toOwnerType = (s: z.infer<typeof ownerType>) => (s === "projects" ? "project" : "task");
 
@@ -61,33 +70,33 @@ export const api = new Hono<AppEnv>()
 
   // --- プロジェクト ---
   .get("/projects", async (c) => c.json(await listProjects(c.var.ctx)))
-  .post("/projects", requireUser, async (c) => {
-    const input = createProjectSchema.parse(await c.req.json());
+  .post("/projects", requireUser, json(createProjectSchema), async (c) => {
+    const input = c.req.valid("json");
     return c.json(await createProject(c.var.ctx, input), 201);
   })
   .get("/projects/:id", async (c) => c.json(await getProjectOrThrow(c.var.ctx, c.req.param("id"))))
-  .patch("/projects/:id", requireUser, async (c) => {
-    const input = updateProjectSchema.parse(await c.req.json());
+  .patch("/projects/:id", requireUser, json(updateProjectSchema), async (c) => {
+    const input = c.req.valid("json");
     return c.json(await updateProject(c.var.ctx, c.req.param("id"), input));
   })
   .get("/projects/:id/tasks", async (c) => c.json(await projectView(c.var.ctx, c.req.param("id"))))
 
   // --- タスク ---
-  .post("/tasks", async (c) => {
-    const input = createTaskSchema.parse(await c.req.json());
+  .post("/tasks", json(createTaskSchema), async (c) => {
+    const input = c.req.valid("json");
     return c.json(await createTask(c.var.ctx, c.var.actor, input), 201);
   })
   .get("/tasks/:id", async (c) => c.json(await getTaskDetail(c.var.ctx, c.req.param("id"))))
-  .patch("/tasks/:id", requireUser, async (c) => {
-    const input = updateTaskSchema.parse(await c.req.json());
+  .patch("/tasks/:id", requireUser, json(updateTaskSchema), async (c) => {
+    const input = c.req.valid("json");
     return c.json(await updateTask(c.var.ctx, c.req.param("id"), input));
   })
-  .post("/tasks/:id/transition", async (c) => {
-    const { to, ...opts } = transitionSchema.parse(await c.req.json());
+  .post("/tasks/:id/transition", json(transitionSchema), async (c) => {
+    const { to, ...opts } = c.req.valid("json");
     return c.json(await transitionTask(c.var.ctx, c.var.actor, c.req.param("id"), to, opts));
   })
-  .post("/tasks/:id/comments", async (c) => {
-    const { body } = commentSchema.parse(await c.req.json());
+  .post("/tasks/:id/comments", json(commentSchema), async (c) => {
+    const { body } = c.req.valid("json");
     return c.json(await addComment(c.var.ctx, c.var.actor, c.req.param("id"), body), 201);
   })
 
@@ -103,9 +112,9 @@ export const api = new Hono<AppEnv>()
     const owner = toOwnerType(ownerType.parse(c.req.param("owner")));
     return c.json(await listOwnContexts(c.var.ctx, owner, c.req.param("id")));
   })
-  .put("/:owner/:id/contexts/:key", requireUser, async (c) => {
+  .put("/:owner/:id/contexts/:key", requireUser, json(putContextSchema), async (c) => {
     const owner = toOwnerType(ownerType.parse(c.req.param("owner")));
-    const input = putContextSchema.parse(await c.req.json());
+    const input = c.req.valid("json");
     return c.json(await putContext(c.var.ctx, owner, c.req.param("id"), c.req.param("key"), input));
   })
   .delete("/:owner/:id/contexts/:key", requireUser, async (c) => {
@@ -116,8 +125,8 @@ export const api = new Hono<AppEnv>()
 
   // --- エージェント ---
   .get("/agents", requireUser, async (c) => c.json(await listAgents(c.var.ctx)))
-  .post("/agents", requireUser, async (c) => {
-    const { name } = createAgentSchema.parse(await c.req.json());
+  .post("/agents", requireUser, json(createAgentSchema), async (c) => {
+    const { name } = c.req.valid("json");
     return c.json(await createAgent(c.var.ctx, name), 201);
   })
   .get("/agent/standby", requireAgent, async (c) =>
