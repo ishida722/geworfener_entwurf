@@ -1,0 +1,73 @@
+# 個人タスク管理システム
+
+仕様は [task-management-spec.md](task-management-spec.md)、実装方針は [task-management-architecture.md](task-management-architecture.md) を参照。
+
+現在は Phase 1(DB・ドメイン)と REST API まで実装済み。MCP・OAuth・フロントエンドは未実装。
+
+## ローカルで動かす
+
+```sh
+bun install
+cp .dev.vars.example .dev.vars        # DEV_USER_AUTH="true"(Bearer なしを人間として扱う)
+bun run db:migrate:local              # ローカル D1 にマイグレーションを適用
+bun run dev                           # http://localhost:8787
+bun run test                          # Workers ランタイム上でテスト
+```
+
+## 操作例
+
+```sh
+API=http://localhost:8787/api
+
+# プロジェクト作成
+curl -s -X POST $API/projects -H 'Content-Type: application/json' \
+  -d '{"name":"ブログ移行","completionCondition":"新ドメインで全記事が読める"}'
+
+# inbox に追加 → プロジェクトを決めて next へ
+curl -s -X POST $API/tasks -H 'Content-Type: application/json' -d '{"title":"記事をエクスポート"}'
+curl -s -X POST $API/tasks/<taskId>/transition -H 'Content-Type: application/json' \
+  -d '{"to":"next","projectId":"<projectId>"}'
+
+# ビュー
+curl -s $API/views/next
+curl -s $API/views/human
+curl -s $API/warnings
+
+# エージェント登録(token はこのときだけ返る)→ エージェントに渡す
+curl -s -X POST $API/agents -H 'Content-Type: application/json' -d '{"name":"claude-code"}'
+curl -s -X POST $API/tasks/<taskId>/transition -H 'Content-Type: application/json' \
+  -d '{"to":"standby","agentId":"<agentId>"}'
+
+# エージェントとして取得 → レビューに出す
+curl -s -X POST $API/agent/claim -H "Authorization: Bearer <token>"
+curl -s -X POST $API/tasks/<taskId>/transition -H "Authorization: Bearer <token>" \
+  -H 'Content-Type: application/json' -d '{"to":"in_review","comment":"対応しました"}'
+
+# 人間が承認(差し戻しは {"to":"standby","comment":"..."})
+curl -s -X POST $API/tasks/<taskId>/transition -H 'Content-Type: application/json' -d '{"to":"done"}'
+```
+
+## エンドポイント
+
+| メソッド | パス | 内容 |
+|---|---|---|
+| GET | `/api/views/{next,human,today,inbox,in-review}` | 各ビュー |
+| GET | `/api/warnings` | 止まったプロジェクト、日付の不整合など |
+| GET/POST/PATCH | `/api/projects[/:id]` | プロジェクト |
+| GET | `/api/projects/:id/tasks` | プロジェクトビュー |
+| POST/GET/PATCH | `/api/tasks[/:id]` | タスク(状態以外の属性) |
+| POST | `/api/tasks/:id/transition` | 状態遷移 `{to, projectId?, agentId?, comment?}` |
+| POST | `/api/tasks/:id/comments` | コメント |
+| GET | `/api/tasks/:id/effective-contexts[/:key]` | タスク + プロジェクトの Context |
+| GET/PUT/DELETE | `/api/{projects,tasks}/:id/contexts[/:key]` | Context の管理 |
+| GET/POST | `/api/agents` | エージェント登録(トークン発行) |
+| GET | `/api/agent/standby` | 取得可能なタスク(エージェント用) |
+| POST | `/api/agent/claim`, `/api/agent/tasks/:id/claim` | 取得(standby → doing) |
+
+## 仕様からの補足・仮決め
+
+- タスクに `dropped` 状態を追加。inbox からプロジェクト未定のまま捨てられる。復活は `dropped → inbox`
+- 遷移は `src/domain/transitions.ts` の `TRANSITIONS` に列挙したものだけ許可する
+- エージェントが取得できるのは、自分宛てか担当未指定(`assignee_id` が NULL)の standby のみ
+- 「今日」は `TIME_ZONE`(既定 `Asia/Tokyo`)で判定する
+- 今日のビュー・人間のビューも、next ビューと同様に active なプロジェクトに限る

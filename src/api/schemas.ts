@@ -1,0 +1,44 @@
+import { z } from "zod";
+import { CONTEXT_KINDS, PROJECT_STATUSES, TASK_STATUSES } from "../db/schema";
+
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD 形式で指定してください");
+
+export const createTaskSchema = z.object({
+  title: z.string().min(1),
+  projectId: z.string().nullish(),
+  status: z.enum(["inbox", "later", "next"]).optional(),
+  dueOn: date.nullish(),
+  scheduledOn: date.nullish(),
+});
+
+export const updateTaskSchema = z.object({
+  title: z.string().min(1).optional(),
+  projectId: z.string().nullable().optional(),
+  dueOn: date.nullable().optional(),
+  scheduledOn: date.nullable().optional(),
+});
+
+export const transitionSchema = z.object({
+  to: z.enum(TASK_STATUSES),
+  projectId: z.string().optional(),
+  agentId: z.string().nullable().optional(),
+  comment: z.string().optional(),
+});
+
+export const commentSchema = z.object({ body: z.string().min(1) });
+
+export const createProjectSchema = z.object({
+  name: z.string().min(1),
+  completionCondition: z.string().min(1),
+  status: z.enum(PROJECT_STATUSES).optional(),
+});
+
+export const updateProjectSchema = createProjectSchema.partial();
+
+export const putContextSchema = z.object({
+  kind: z.enum(CONTEXT_KINDS),
+  value: z.string(),
+  description: z.string().min(1),
+});
+
+export const createAgentSchema = z.object({ name: z.string().min(1) });

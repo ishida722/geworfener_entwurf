@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import { USER } from "../src/domain/actor";
+import { createTask, getTaskDetail } from "../src/domain/tasks";
+import { claimNextTask, claimTask, transitionTask } from "../src/domain/transitions";
+import { makeAgent, makeCtx, makeProject } from "./helpers";
+
+async function nextTask(projectId: string, extra: { scheduledOn?: string } = {}) {
+  return createTask(makeCtx(), USER, { title: "t", projectId, status: "next", ...extra });
+}
+
+async function standbyTask(projectId: string, agentId?: string | null, scheduledOn?: string) {
+  const t = await nextTask(projectId, { scheduledOn });
+  return transitionTask(makeCtx(), USER, t.id, "standby", { agentId });
+}
+
+describe("基本の遷移", () => {
+  it("inbox → next でプロジェクトを指定し、TaskEvent が記録される", async () => {
+    const p = await makeProject();
+    const t = await createTask(makeCtx(), USER, { title: "思いつき" });
+    expect(t.status).toBe("inbox");
+
+    const moved = await transitionTask(makeCtx(), USER, t.id, "next", { projectId: p.id });
+    expect(moved).toMatchObject({ status: "next", projectId: p.id });
+
+    const detail = await getTaskDetail(makeCtx(), t.id);
+    expect(detail.events.map((e) => [e.fromStatus, e.toStatus])).toEqual([
+      [null, "inbox"],
+      ["inbox", "next"],
+    ]);
+  });
+
+  it("プロジェクト未指定で inbox から出せない", async () => {
+    const t = await createTask(makeCtx(), USER, { title: "x" });
+    await expect(transitionTask(makeCtx(), USER, t.id, "later")).rejects.toMatchObject({
+      code: "validation",
+    });
+  });
+
+  it("inbox のまま捨てられ、復活もできる", async () => {
+    const t = await createTask(makeCtx(), USER, { title: "x" });
+    const dropped = await transitionTask(makeCtx(), USER, t.id, "dropped");
+    expect(dropped.status).toBe("dropped");
+    const revived = await transitionTask(makeCtx(), USER, t.id, "inbox");
+    expect(revived.status).toBe("inbox");
+  });
+
+  it("許可されていない遷移は拒否する", async () => {
+    const p = await makeProject();
+    const t = await nextTask(p.id);
+    await expect(transitionTask(makeCtx(), USER, t.id, "in_review")).rejects.toMatchObject({
+      code: "invalid_transition",
+    });
+  });
+
+  it("人間の作業: next → doing → done で completed_at が入り、再オープンで消える", async () => {
+    const p = await makeProject();
+    const t = await nextTask(p.id);
+    await transitionTask(makeCtx(), USER, t.id, "doing");
+    const done = await transitionTask(makeCtx(), USER, t.id, "done");
+    expect(done.completedAt).not.toBeNull();
+    const reopened = await transitionTask(makeCtx(), USER, t.id, "next");
+    expect(reopened.completedAt).toBeNull();
+  });
+
+});
+
+describe("エージェントとの協働", () => {
+  it("standby → 取得 → in_review → done の一連の流れ", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await standbyTask(p.id, agent.id);
+    expect(t).toMatchObject({ status: "standby", assigneeType: "agent", assigneeId: agent.id });
+
+    const claimed = await claimTask(makeCtx(), agent, t.id);
+    expect(claimed.status).toBe("doing");
+
+    const submitted = await transitionTask(makeCtx(), agent, t.id, "in_review", {
+      comment: "対応しました",
+    });
+    expect(submitted.status).toBe("in_review");
+
+    await expect(transitionTask(makeCtx(), agent, t.id, "done")).rejects.toMatchObject({
+      code: "forbidden",
+    });
+    const done = await transitionTask(makeCtx(), USER, t.id, "done");
+    expect(done.status).toBe("done");
+
+    const detail = await getTaskDetail(makeCtx(), t.id);
+    expect(detail.comments.map((c) => [c.authorType, c.body])).toEqual([["agent", "対応しました"]]);
+    expect(detail.events.at(-1)).toMatchObject({ actorType: "user", toStatus: "done" });
+  });
+
+  it("差し戻しにはコメントが必要で、同じエージェントが再取得できる", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await standbyTask(p.id, agent.id);
+    await claimTask(makeCtx(), agent, t.id);
+    await transitionTask(makeCtx(), agent, t.id, "in_review");
+
+    await expect(transitionTask(makeCtx(), USER, t.id, "standby")).rejects.toMatchObject({
+      code: "validation",
+    });
+    const back = await transitionTask(makeCtx(), USER, t.id, "standby", { comment: "ここを直して" });
+    expect(back).toMatchObject({ status: "standby", assigneeId: agent.id });
+    expect((await claimTask(makeCtx(), agent, t.id)).status).toBe("doing");
+  });
+
+  it("エージェントのタスクは doing から直接 done にできない", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await standbyTask(p.id, agent.id);
+    await claimTask(makeCtx(), agent, t.id);
+    await expect(transitionTask(makeCtx(), USER, t.id, "done")).rejects.toMatchObject({
+      code: "invalid_transition",
+    });
+  });
+
+  it("同じタスクを二重に取得できない", async () => {
+    const p = await makeProject();
+    const a1 = await makeAgent("a1");
+    const a2 = await makeAgent("a2");
+    const t = await standbyTask(p.id, null);
+
+    const results = await Promise.allSettled([
+      claimTask(makeCtx(), a1, t.id),
+      claimTask(makeCtx(), a2, t.id),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
+    const detail = await getTaskDetail(makeCtx(), t.id);
+    expect(detail.events.filter((e) => e.toStatus === "doing")).toHaveLength(1);
+  });
+
+  it("他のエージェント宛てのタスクは取得できない", async () => {
+    const p = await makeProject();
+    const a1 = await makeAgent("a1");
+    const a2 = await makeAgent("a2");
+    const t = await standbyTask(p.id, a1.id);
+    await expect(claimTask(makeCtx(), a2, t.id)).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("someday のプロジェクト・実行予定日前のタスクは取得できない", async () => {
+    const active = await makeProject("A");
+    const someday = await makeProject("S", "someday");
+    const agent = await makeAgent();
+    // standby に入れたあとで someday に移した想定。ここでは直接 someday プロジェクトに作る
+    await standbyTask(someday.id, agent.id);
+    await standbyTask(active.id, agent.id, "2026-10-21");
+    expect(await claimNextTask(makeCtx(), agent)).toBeUndefined();
+
+    // 実行予定日になれば取得できる
+    const tomorrow = makeCtx(new Date("2026-10-21T00:00:00+09:00"));
+    expect((await claimNextTask(tomorrow, agent))?.scheduledOn).toBe("2026-10-21");
+  });
+
+  it("エージェントが inbox 以外を直接作ったり、整理したりはできない", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    await expect(
+      createTask(makeCtx(), agent, { title: "x", projectId: p.id, status: "next" }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    const t = await createTask(makeCtx(), agent, { title: "x" });
+    await expect(
+      transitionTask(makeCtx(), agent, t.id, "next", { projectId: p.id }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
