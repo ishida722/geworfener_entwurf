@@ -4,7 +4,7 @@ import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validatio
 import { z } from "zod";
 import type { Actor, AgentActor } from "../domain/actor";
 import type { DomainContext } from "../domain/context";
-import { getTaskContext, listTaskContexts } from "../domain/contexts";
+import { getTaskContext, listTaskContexts, readContextFile, type ContextFile } from "../domain/contexts";
 import { DomainError } from "../domain/errors";
 import { addComment, createTask, getTaskDetail } from "../domain/tasks";
 import { claimNextTask, claimTask, transitionTask } from "../domain/transitions";
@@ -68,15 +68,22 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
   server.registerTool(
     "get_context",
     {
-      description: "Context の値を取得する。同じ key はタスク側がプロジェクト側より優先される",
+      description:
+        "Context の値を取得する。同じ key はタスク側がプロジェクト側より優先される。kind が file のときはファイルの中身を返す",
       inputSchema: { taskId, key: z.string() },
       annotations: { readOnlyHint: true },
     },
-    ({ taskId, key }) =>
-      run(async () => {
+    async ({ taskId, key }) => {
+      try {
         const { key: k, kind, value, description } = await getTaskContext(ctx, taskId, key);
-        return { key: k, kind, value, description };
-      }),
+        const meta = { key: k, kind, value, description };
+        if (kind !== "file") return text(meta);
+        const file = await readContextFile(ctx, { key: k, kind, value });
+        return { content: [text(meta).content[0]!, await fileContent(file)] };
+      } catch (e) {
+        return toolError(e);
+      }
+    },
   );
 
   server.registerTool(
@@ -138,12 +145,51 @@ function asAgent(actor: Actor): AgentActor {
 // ドメインエラーはツールのエラー結果として返し、エージェントが読めるようにする
 async function run(fn: () => Promise<unknown>): Promise<CallToolResult> {
   try {
-    const result = await fn();
-    return { content: [{ type: "text", text: JSON.stringify(result) }] };
+    return text(await fn());
   } catch (e) {
-    if (e instanceof DomainError) {
-      return { content: [{ type: "text", text: `${e.code}: ${e.message}` }], isError: true };
-    }
-    throw e;
+    return toolError(e);
   }
+}
+
+const text = (value: unknown) =>
+  ({ content: [{ type: "text", text: JSON.stringify(value) }] }) satisfies CallToolResult;
+
+function toolError(e: unknown): CallToolResult {
+  if (e instanceof DomainError) {
+    return { content: [{ type: "text", text: `${e.code}: ${e.message}` }], isError: true };
+  }
+  throw e;
+}
+
+// MCP で中身を返すファイルの上限。超えるものはメタ情報だけ返す
+const MAX_MCP_FILE_BYTES = 10 * 1024 * 1024;
+const TEXT_TYPES = /^(text\/|application\/(json|xml|yaml|x-yaml|javascript|toml|x-sh))/;
+
+async function fileContent(file: ContextFile): Promise<CallToolResult["content"][number]> {
+  if (file.size > MAX_MCP_FILE_BYTES) {
+    await file.body.cancel();
+    return {
+      type: "text",
+      text: `${file.fileName} は ${file.size} バイトあり、大きすぎるため中身を返せません`,
+    };
+  }
+  const bytes = new Uint8Array(await new Response(file.body).arrayBuffer());
+  if (TEXT_TYPES.test(file.contentType)) {
+    return { type: "text", text: new TextDecoder().decode(bytes) };
+  }
+  if (file.contentType.startsWith("image/")) {
+    return { type: "image", data: toBase64(bytes), mimeType: file.contentType };
+  }
+  return {
+    type: "resource",
+    resource: { uri: `file:///${encodeURIComponent(file.fileName)}`, mimeType: file.contentType, blob: toBase64(bytes) },
+  };
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
 }

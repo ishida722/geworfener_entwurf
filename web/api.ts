@@ -131,6 +131,22 @@ export const usePutTaskContext = () =>
     onSuccess: invalidateAll,
   });
 
+export const useUploadTaskContextFile = () =>
+  useMutation({
+    mutationFn: ({ id, key, file, description }: { id: string; key: string; file: File; description: string }) =>
+      unwrap(
+        api[":owner"][":id"].contexts[":key"].file.$put({
+          param: { owner: "tasks", id, key },
+          form: { file, description },
+        }),
+      ),
+    onSuccess: invalidateAll,
+  });
+
+// kind: file の本体の URL(タスク + プロジェクトの Context から解決する)
+export const taskContextFileUrl = (id: string, key: string, download = false) =>
+  `/api/tasks/${encodeURIComponent(id)}/effective-contexts/${encodeURIComponent(key)}/file${download ? "?download=1" : ""}`;
+
 export const useTaskContextValue = (id: string, key: string, enabled: boolean) =>
   useQuery({
     queryKey: ["tasks", id, "contexts", key],

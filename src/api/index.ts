@@ -7,12 +7,22 @@ import type { AgentActor } from "../domain/actor";
 import { createAgent, listAgents } from "../domain/agents";
 import {
   deleteContext,
+  getOwnContext,
   getTaskContext,
   listOwnContexts,
   listTaskContexts,
   putContext,
+  readContextFile,
+  uploadContextFile,
+  type ContextFile,
 } from "../domain/contexts";
 import { DomainError, type DomainErrorCode } from "../domain/errors";
+import {
+  addProjectNote,
+  deleteProjectNote,
+  listProjectNotes,
+  updateProjectNote,
+} from "../domain/notes";
 import { createProject, getProjectOrThrow, listProjects, updateProject } from "../domain/projects";
 import { addComment, createTask, getTaskDetail, updateTask } from "../domain/tasks";
 import { claimNextTask, claimTask, transitionTask } from "../domain/transitions";
@@ -32,8 +42,10 @@ import {
   createAgentSchema,
   createProjectSchema,
   createTaskSchema,
+  noteSchema,
   putContextSchema,
   transitionSchema,
+  uploadContextFileSchema,
   updateProjectSchema,
   updateTaskSchema,
 } from "./schemas";
@@ -47,12 +59,30 @@ const STATUS_BY_CODE: Record<DomainErrorCode, ContentfulStatusCode> = {
 };
 
 // 検証エラーの形式を他のエラーとそろえる
-const json = <T extends z.ZodType>(schema: T) =>
-  zValidator("json", schema, (result, c) => {
-    if (!result.success) {
-      return c.json({ error: "validation", issues: result.error.issues }, 400);
-    }
+const validate =
+  <Target extends "json" | "form">(target: Target) =>
+  <T extends z.ZodType>(schema: T) =>
+    zValidator(target, schema, (result, c) => {
+      if (!result.success) {
+        return c.json({ error: "validation", issues: result.error.issues }, 400);
+      }
+    });
+const json = validate("json");
+const form = validate("form");
+
+// アップロードされたファイルを返す。HTML などがアプリと同じオリジンで動かないように sandbox にする
+function fileResponse(file: ContextFile, download: boolean): Response {
+  const disposition = download ? "attachment" : "inline";
+  return new Response(file.body, {
+    headers: {
+      "Content-Type": file.contentType,
+      "Content-Length": String(file.size),
+      "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+      "Content-Security-Policy": "sandbox",
+      "X-Content-Type-Options": "nosniff",
+    },
   });
+}
 
 const ownerType = z.enum(["projects", "tasks"]);
 const toOwnerType = (s: z.infer<typeof ownerType>) => (s === "projects" ? "project" : "task");
@@ -81,6 +111,25 @@ export const api = new Hono<AppEnv>()
   })
   .get("/projects/:id/tasks", async (c) => c.json(await projectView(c.var.ctx, c.req.param("id"))))
 
+  // --- プロジェクトの時系列メモ ---
+  .get("/projects/:id/notes", async (c) =>
+    c.json(await listProjectNotes(c.var.ctx, c.req.param("id"))),
+  )
+  .post("/projects/:id/notes", json(noteSchema), async (c) => {
+    const { body } = c.req.valid("json");
+    return c.json(await addProjectNote(c.var.ctx, c.var.actor, c.req.param("id"), body), 201);
+  })
+  .patch("/projects/:id/notes/:noteId", requireUser, json(noteSchema), async (c) => {
+    const { body } = c.req.valid("json");
+    const { id, noteId } = c.req.param();
+    return c.json(await updateProjectNote(c.var.ctx, id, noteId, body));
+  })
+  .delete("/projects/:id/notes/:noteId", requireUser, async (c) => {
+    const { id, noteId } = c.req.param();
+    await deleteProjectNote(c.var.ctx, id, noteId);
+    return c.body(null, 204);
+  })
+
   // --- タスク ---
   .post("/tasks", json(createTaskSchema), async (c) => {
     const input = c.req.valid("json");
@@ -108,6 +157,11 @@ export const api = new Hono<AppEnv>()
   .get("/tasks/:id/effective-contexts/:key", async (c) =>
     c.json(await getTaskContext(c.var.ctx, c.req.param("id"), c.req.param("key"))),
   )
+  // kind: file の本体。?download=1 で保存用に返す
+  .get("/tasks/:id/effective-contexts/:key/file", async (c) => {
+    const found = await getTaskContext(c.var.ctx, c.req.param("id"), c.req.param("key"));
+    return fileResponse(await readContextFile(c.var.ctx, found), c.req.query("download") === "1");
+  })
   .get("/:owner/:id/contexts", requireUser, async (c) => {
     const owner = toOwnerType(ownerType.parse(c.req.param("owner")));
     return c.json(await listOwnContexts(c.var.ctx, owner, c.req.param("id")));
@@ -116,6 +170,18 @@ export const api = new Hono<AppEnv>()
     const owner = toOwnerType(ownerType.parse(c.req.param("owner")));
     const input = c.req.valid("json");
     return c.json(await putContext(c.var.ctx, owner, c.req.param("id"), c.req.param("key"), input));
+  })
+  // multipart/form-data で file と description を送る。同じ key があれば置き換える
+  .put("/:owner/:id/contexts/:key/file", requireUser, form(uploadContextFileSchema), async (c) => {
+    const owner = toOwnerType(ownerType.parse(c.req.param("owner")));
+    const { file, description } = c.req.valid("form");
+    const { id, key } = c.req.param();
+    return c.json(await uploadContextFile(c.var.ctx, owner, id, key, file, description));
+  })
+  .get("/:owner/:id/contexts/:key/file", requireUser, async (c) => {
+    const owner = toOwnerType(ownerType.parse(c.req.param("owner")));
+    const found = await getOwnContext(c.var.ctx, owner, c.req.param("id"), c.req.param("key"));
+    return fileResponse(await readContextFile(c.var.ctx, found), c.req.query("download") === "1");
   })
   .delete("/:owner/:id/contexts/:key", requireUser, async (c) => {
     const owner = toOwnerType(ownerType.parse(c.req.param("owner")));

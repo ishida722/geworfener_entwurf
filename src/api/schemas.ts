@@ -30,15 +30,24 @@ export const commentSchema = z.object({ body: z.string().min(1) });
 export const createProjectSchema = z.object({
   name: z.string().min(1),
   completionCondition: z.string().min(1),
+  description: z.string().nullish(),
   status: z.enum(PROJECT_STATUSES).optional(),
 });
 
 export const updateProjectSchema = createProjectSchema.partial();
 
+export const noteSchema = z.object({ body: z.string().trim().min(1) });
+
+// file はアップロード(uploadContextFileSchema)で作る
 export const putContextSchema = z.object({
-  kind: z.enum(CONTEXT_KINDS),
+  kind: z.enum(CONTEXT_KINDS).exclude(["file"]),
   value: z.string(),
   description: z.string().min(1),
+});
+
+export const uploadContextFileSchema = z.object({
+  file: z.instanceof(File, { message: "file を指定してください" }),
+  description: z.string().trim().min(1),
 });
 
 export const createAgentSchema = z.object({ name: z.string().min(1) });

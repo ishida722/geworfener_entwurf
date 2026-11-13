@@ -76,7 +76,7 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | `list_standby` | 自分が取得できる standby のタスク |
 | `claim_task` | standby → doing。taskId を省略すると先頭を取る |
 | `get_task` | 詳細・コメント・履歴 |
-| `list_context` / `get_context` | Context の一覧(key と description)と値 |
+| `list_context` / `get_context` | Context の一覧(key と description)と値。file はテキスト・画像・その他(blob)として中身を返す |
 | `add_comment` | コメント |
 | `submit_for_review` | doing → in_review |
 | `return_task` | doing → standby(続けられないとき。理由は必須) |
@@ -91,11 +91,15 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | GET | `/api/warnings` | 止まったプロジェクト、日付の不整合など |
 | GET/POST/PATCH | `/api/projects[/:id]` | プロジェクト |
 | GET | `/api/projects/:id/tasks` | プロジェクトビュー |
+| GET/POST | `/api/projects/:id/notes` | プロジェクトの時系列メモ(新しい順) |
+| PATCH/DELETE | `/api/projects/:id/notes/:noteId` | メモの編集・削除(人間のみ) |
 | POST/GET/PATCH | `/api/tasks[/:id]` | タスク(状態以外の属性) |
 | POST | `/api/tasks/:id/transition` | 状態遷移 `{to, projectId?, agentId?, comment?}` |
 | POST | `/api/tasks/:id/comments` | コメント |
 | GET | `/api/tasks/:id/effective-contexts[/:key]` | タスク + プロジェクトの Context |
-| GET/PUT/DELETE | `/api/{projects,tasks}/:id/contexts[/:key]` | Context の管理 |
+| GET/PUT/DELETE | `/api/{projects,tasks}/:id/contexts[/:key]` | Context の管理(text / url) |
+| PUT/GET | `/api/{projects,tasks}/:id/contexts/:key/file` | ファイルのアップロード(multipart: `file`, `description`)・取得 |
+| GET | `/api/tasks/:id/effective-contexts/:key/file` | タスク + プロジェクトの Context からファイルを取得(`?download=1` で保存用) |
 | GET/POST | `/api/agents` | エージェント登録(トークン発行) |
 | GET | `/api/agent/standby` | 取得可能なタスク(エージェント用) |
 | POST | `/api/agent/claim`, `/api/agent/tasks/:id/claim` | 取得(standby → doing) |
@@ -107,3 +111,12 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 - エージェントが取得できるのは、自分宛てか担当未指定(`assignee_id` が NULL)の standby のみ
 - 「今日」は `TIME_ZONE`(既定 `Asia/Tokyo`)で判定する
 - 今日のビュー・人間のビューも、next ビューと同様に active なプロジェクトに限る
+
+## ファイルの添付
+
+タスク・プロジェクトの Context に `kind: file` としてファイルを添付できる。本体は R2(ローカルでは `.wrangler/state`)に保存される。
+
+```sh
+curl -s -X PUT $API/tasks/<taskId>/contexts/spec/file \
+  -F 'file=@./仕様書.pdf' -F 'description=実装方針を決めるときに読む'
+```

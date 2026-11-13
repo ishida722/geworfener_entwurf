@@ -17,6 +17,7 @@
 | id | ID | |
 | name | string | |
 | completion_condition | text | 完了条件 |
+| description | text / NULL | 時系列に関係ない説明(背景・前提・方針など) |
 | status | enum | `active` / `someday` / `done` / `dropped` |
 | is_default | bool | 単発アクション用の既定プロジェクト |
 
@@ -52,13 +53,31 @@
 | value | text | 本文 / URL / ストレージURI |
 | description | text | エージェントが取得要否を判断するための説明 |
 
-- ファイル本体はオブジェクトストレージに置き、`value` にはURIのみを持つ。
+- ファイル本体はオブジェクトストレージ(R2)に置き、`value` にはオブジェクトキーのみを持つ。`file` はアップロードでのみ作成でき、置き換え・削除時に古いファイルも消す(1ファイル 50MB まで)。
 - タスク実行時に参照されるのは「タスクのContext + 所属プロジェクトのContext」。同じkeyはタスク側が優先される。
 - `description` には「何が書いてあるか」より「いつ必要か」を書く。
 - 秘密情報は `value` に直接入れず、シークレット管理先への参照を持つ。
 - エージェントにはまず `key` と `description` の一覧を渡し、必要なものだけ `value` を取得させる。
 
-### 2.4 Comment
+### 2.4 ProjectNote(プロジェクトの時系列メモ)
+
+プロジェクトの状況や経緯を時系列で書き足していく。
+
+| 属性 | 型 | 説明 |
+|---|---|---|
+| id | ID | |
+| project_id | ID | |
+| author_type | enum | `user` / `agent` |
+| author_id | ID | |
+| body | text | |
+| created_at | datetime | |
+| updated_at | datetime | |
+
+- プロジェクトの情報は3種類に分ける。`description` は常に正しい状態に保つ説明、ProjectNote はその時点の状況の記録、Context はエージェントがタスク実行時に参照する情報。
+- 誤字の修正などのため、人間は編集・削除できる。エージェントは追加のみ。
+- 新しい順に表示する。
+
+### 2.5 Comment
 
 タスク上のやりとりと作業経過を記録する。追記専用。
 
@@ -74,7 +93,7 @@
 - Contextは人間が整えた参照情報、Commentはやりとりと経過、という役割分担とする。
 - エージェントの作業ログもCommentに統合する。
 
-### 2.5 TaskEvent(状態遷移の履歴)
+### 2.6 TaskEvent(状態遷移の履歴)
 
 | 属性 | 型 | 説明 |
 |---|---|---|

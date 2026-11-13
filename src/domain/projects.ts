@@ -15,6 +15,7 @@ export async function getProjectOrThrow(ctx: DomainContext, id: string): Promise
 export type CreateProjectInput = {
   name: string;
   completionCondition: string;
+  description?: string | null;
   status?: ProjectStatus;
 };
 
@@ -27,6 +28,7 @@ export async function createProject(ctx: DomainContext, input: CreateProjectInpu
         id: newId(),
         name: input.name,
         completionCondition: input.completionCondition,
+        description: input.description ?? null,
         status: input.status ?? "active",
         isDefault: false,
         createdAt: now,

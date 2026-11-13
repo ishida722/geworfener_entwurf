@@ -17,6 +17,13 @@
       "migrations_dir": "src/db/migrations"
     }
   ],
+  // Context(kind: file)のファイル本体。ローカルでは .wrangler/state に保存される
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "geworfener-entwurf-files"
+    }
+  ],
   "vars": {
     "TIME_ZONE": "Asia/Tokyo"
   }

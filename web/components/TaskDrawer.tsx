@@ -3,7 +3,9 @@ import { nextStatuses } from "../../src/domain/rules";
 import {
   useAddComment,
   useAgents,
+  taskContextFileUrl,
   usePutTaskContext,
+  useUploadTaskContextFile,
   useTaskContexts,
   useTaskContextValue,
   useTaskDetail,
@@ -356,7 +358,31 @@ function ContextRow({
   context: { key: string; kind: string; description: string; ownerType: string };
 }) {
   const [open, setOpen] = useState(false);
-  const { data } = useTaskContextValue(taskId, context.key, open);
+  const isFile = context.kind === "file";
+  const { data } = useTaskContextValue(taskId, context.key, open && !isFile);
+  if (isFile) {
+    return (
+      <li className="rounded-lg border border-line bg-surface px-3 py-2 text-sm">
+        <div className="flex items-baseline justify-between gap-2">
+          <a
+            href={taskContextFileUrl(taskId, context.key)}
+            target="_blank"
+            rel="noreferrer"
+            className="font-mono text-[13px] text-user hover:underline"
+          >
+            {context.key}
+          </a>
+          <a href={taskContextFileUrl(taskId, context.key, true)} className="text-xs text-muted hover:text-ink">
+            保存
+          </a>
+        </div>
+        <span className="text-xs text-muted">
+          file{context.ownerType === "project" ? " ・ プロジェクト" : ""}
+        </span>
+        <p className="text-xs text-muted">{context.description}</p>
+      </li>
+    );
+  }
   return (
     <li className="rounded-lg border border-line bg-surface px-3 py-2 text-sm">
       <button type="button" className="w-full text-left" onClick={() => setOpen(!open)}>
@@ -376,17 +402,25 @@ function ContextRow({
 
 function ContextForm({ taskId, onDone }: { taskId: string; onDone: () => void }) {
   const put = usePutTaskContext();
+  const upload = useUploadTaskContextFile();
   const [key, setKey] = useState("");
   const [kind, setKind] = useState<"text" | "url" | "file">("text");
   const [value, setValue] = useState("");
+  const [file, setFile] = useState<File | null>(null);
   const [description, setDescription] = useState("");
+  const pending = put.isPending || upload.isPending;
+  const hasValue = kind === "file" ? file !== null : value !== "";
 
   return (
     <form
       className="space-y-2 rounded-lg border border-line bg-sunken p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        put.mutate({ id: taskId, key, kind, value, description }, { onSuccess: onDone });
+        if (kind === "file") {
+          if (file) upload.mutate({ id: taskId, key, file, description }, { onSuccess: onDone });
+        } else {
+          put.mutate({ id: taskId, key, kind, value, description }, { onSuccess: onDone });
+        }
       }}
     >
       <div className="flex gap-2">
@@ -397,7 +431,20 @@ function ContextForm({ taskId, onDone }: { taskId: string; onDone: () => void })
           <option value="file">file</option>
         </select>
       </div>
-      <textarea className={inputClass} rows={3} placeholder="内容 / URL" value={value} onChange={(e) => setValue(e.target.value)} />
+      {kind === "file" ? (
+        <input
+          type="file"
+          className="block w-full text-sm text-muted file:mr-3 file:rounded file:border-0 file:bg-surface file:px-3 file:py-1.5 file:text-ink"
+          onChange={(e) => {
+            const picked = e.target.files?.[0] ?? null;
+            setFile(picked);
+            // key が空ならファイル名から決める
+            if (picked && !key.trim()) setKey(picked.name.replace(/\.[^.]+$/, ""));
+          }}
+        />
+      ) : (
+        <textarea className={inputClass} rows={3} placeholder="内容 / URL" value={value} onChange={(e) => setValue(e.target.value)} />
+      )}
       <input
         className={inputClass}
         placeholder="いつ必要か(エージェントが取得を判断する説明)"
@@ -408,7 +455,7 @@ function ContextForm({ taskId, onDone }: { taskId: string; onDone: () => void })
         <Button size="sm" variant="ghost" onClick={onDone}>
           やめる
         </Button>
-        <Button size="sm" variant="primary" type="submit" disabled={!key.trim() || !value || !description.trim() || put.isPending}>
+        <Button size="sm" variant="primary" type="submit" disabled={!key.trim() || !hasValue || !description.trim() || pending}>
           保存
         </Button>
       </div>

@@ -7,17 +7,23 @@ export type DomainContext = {
   db: DB;
   // drizzle の batch に載らない生 SQL 用
   d1: D1Database;
+  // Context(kind: file)のファイル本体
+  files: R2Bucket;
   now: Date;
   // TIME_ZONE 基準の今日 (YYYY-MM-DD)
   today: string;
 };
 
-export function createDomainContext(
-  d1: D1Database,
-  timeZone: string,
-  now: Date = new Date(),
-): DomainContext {
-  return { db: drizzle(d1, { schema }), d1, now, today: localDate(now, timeZone) };
+export type DomainBindings = { DB: D1Database; FILES: R2Bucket; TIME_ZONE: string };
+
+export function createDomainContext(env: DomainBindings, now: Date = new Date()): DomainContext {
+  return {
+    db: drizzle(env.DB, { schema }),
+    d1: env.DB,
+    files: env.FILES,
+    now,
+    today: localDate(now, env.TIME_ZONE),
+  };
 }
 
 export function localDate(now: Date, timeZone: string): string {

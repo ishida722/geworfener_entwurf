@@ -9,6 +9,7 @@ beforeEach(async () => {
   await env.DB.batch(
     [
       "DELETE FROM comment",
+      "DELETE FROM project_note",
       "DELETE FROM task_event",
       "DELETE FROM context",
       "DELETE FROM task",

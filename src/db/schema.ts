@@ -41,6 +41,8 @@ export const project = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     completionCondition: text("completion_condition"),
+    // 時系列に関係ない説明(背景・前提・方針など)。時系列のメモは project_note に書く
+    description: text("description"),
     status: text("status", { enum: PROJECT_STATUSES }).notNull().default("active"),
     isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
     createdAt: text("created_at").notNull(),
@@ -138,6 +140,26 @@ export const comment = sqliteTable(
   ],
 );
 
+// プロジェクトの状況を時系列で書き足していくメモ。誤字の修正などのため編集・削除できる
+export const projectNote = sqliteTable(
+  "project_note",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id),
+    authorType: text("author_type", { enum: ACTOR_TYPES }).notNull(),
+    authorId: text("author_id").notNull(),
+    body: text("body").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (t) => [
+    check("project_note_author_type_check", sql`${t.authorType} IN (${inList(ACTOR_TYPES)})`),
+    index("project_note_project_idx").on(t.projectId, t.createdAt),
+  ],
+);
+
 export const taskEvent = sqliteTable(
   "task_event",
   {
@@ -162,5 +184,6 @@ export type Project = typeof project.$inferSelect;
 export type Task = typeof task.$inferSelect;
 export type Context = typeof context.$inferSelect;
 export type Comment = typeof comment.$inferSelect;
+export type ProjectNote = typeof projectNote.$inferSelect;
 export type TaskEvent = typeof taskEvent.$inferSelect;
 export type Agent = typeof agent.$inferSelect;

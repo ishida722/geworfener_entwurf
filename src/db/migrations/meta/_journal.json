@@ -15,6 +15,13 @@
       "when": 1792468914460,
       "tag": "0001_seed_default_project",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1794535037266,
+      "tag": "0002_project_notes",
+      "breakpoints": true
     }
   ]
 }

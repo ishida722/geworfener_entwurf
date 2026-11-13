@@ -6,7 +6,7 @@ import type { AppEnv } from "../env";
 
 // 認証で確定した主体を actor とする。リクエスト側の自己申告は使わない
 export const authenticate = createMiddleware<AppEnv>(async (c, next) => {
-  const ctx = createDomainContext(c.env.DB, c.env.TIME_ZONE);
+  const ctx = createDomainContext(c.env);
   c.set("ctx", ctx);
 
   const header = c.req.header("Authorization");
