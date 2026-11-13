@@ -1,0 +1,67 @@
+# https://taskfile.dev
+version: "3"
+
+vars:
+  PORT: 5173
+
+tasks:
+  default:
+    cmds:
+      - task --list
+    silent: true
+
+  setup:
+    desc: 初回セットアップ(依存の導入、.dev.vars の作成、マイグレーション)
+    cmds:
+      - bun install
+      - cmd: test -f .dev.vars || cp .dev.vars.example .dev.vars
+      - task: migrate
+
+  dev:
+    desc: 開発サーバーを起動する(画面・API・MCP、http://localhost:{{.PORT}})
+    deps: [migrate]
+    cmds:
+      - bun run dev --port {{.PORT}} --strictPort
+
+  serve:
+    desc: Tailscale 経由で HTTPS 公開する(バックグラウンド。dev は別途起動しておく)
+    cmds:
+      - tailscale serve --bg {{.PORT}}
+      - tailscale serve status
+
+  serve:off:
+    desc: Tailscale での公開を止める
+    cmds:
+      - tailscale serve --https=443 off
+
+  migrate:
+    desc: ローカル D1 にマイグレーションを適用する
+    cmds:
+      - bun run db:migrate:local
+
+  db:generate:
+    desc: schema.ts の変更からマイグレーションを生成する(例 task db:generate -- --name add_xxx)
+    cmds:
+      - bunx drizzle-kit generate {{.CLI_ARGS}}
+
+  backup:
+    desc: ローカル D1 を SQL ファイルに書き出す(backups/)
+    cmds:
+      - mkdir -p backups
+      - bunx wrangler d1 export DB --local --output backups/db-{{now | date "20060102-150405"}}.sql
+
+  test:
+    desc: テストを実行する
+    cmds:
+      - bun run test
+
+  typecheck:
+    desc: 型チェックをする
+    cmds:
+      - bun run typecheck
+
+  check:
+    desc: 型チェックとテストをまとめて実行する
+    cmds:
+      - task: typecheck
+      - task: test
