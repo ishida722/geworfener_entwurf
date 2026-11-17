@@ -71,10 +71,15 @@ export const useTaskDetail = (id: string) =>
     queryKey: ["tasks", id],
     queryFn: () => unwrap(api.tasks[":id"].$get({ param: { id } })),
   });
-export const useTaskContexts = (id: string) =>
+// Context の持ち主。API のパスに合わせて複数形
+export type ContextOwner = "tasks" | "projects";
+
+// 持ち主自身の Context(value を含む)
+export const useOwnContexts = (owner: ContextOwner, id: string | null) =>
   useQuery({
-    queryKey: ["tasks", id, "contexts"],
-    queryFn: () => unwrap(api.tasks[":id"]["effective-contexts"].$get({ param: { id } })),
+    queryKey: ["contexts", owner, id],
+    queryFn: () => unwrap(api[":owner"][":id"].contexts.$get({ param: { owner, id: id! } })),
+    enabled: id !== null,
   });
 
 // --- 更新 ---
@@ -153,33 +158,36 @@ export const useUpdateProject = () =>
     onSuccess: invalidateAll,
   });
 
-export const usePutTaskContext = () =>
+type ContextRef = { owner: ContextOwner; id: string; key: string };
+
+export const usePutContext = () =>
   useMutation({
-    mutationFn: ({ id, key, ...json }: PutContextInput & { id: string; key: string }) =>
-      unwrap(api[":owner"][":id"].contexts[":key"].$put({ param: { owner: "tasks", id, key }, json })),
+    mutationFn: ({ owner, id, key, ...json }: PutContextInput & ContextRef) =>
+      unwrap(api[":owner"][":id"].contexts[":key"].$put({ param: { owner, id, key }, json })),
     onSuccess: invalidateAll,
   });
 
-export const useUploadTaskContextFile = () =>
+export const useUploadContextFile = () =>
   useMutation({
-    mutationFn: ({ id, key, file, description }: { id: string; key: string; file: File; description: string }) =>
+    mutationFn: ({ owner, id, key, file, description }: ContextRef & { file: File; description: string }) =>
       unwrap(
         api[":owner"][":id"].contexts[":key"].file.$put({
-          param: { owner: "tasks", id, key },
+          param: { owner, id, key },
           form: { file, description },
         }),
       ),
     onSuccess: invalidateAll,
   });
 
-// kind: file の本体の URL(タスク + プロジェクトの Context から解決する)
-export const taskContextFileUrl = (id: string, key: string, download = false) =>
-  `/api/tasks/${encodeURIComponent(id)}/effective-contexts/${encodeURIComponent(key)}/file${download ? "?download=1" : ""}`;
-
-export const useTaskContextValue = (id: string, key: string, enabled: boolean) =>
-  useQuery({
-    queryKey: ["tasks", id, "contexts", key],
-    queryFn: () =>
-      unwrap(api.tasks[":id"]["effective-contexts"][":key"].$get({ param: { id, key } })),
-    enabled,
+export const useDeleteContext = () =>
+  useMutation({
+    mutationFn: async ({ owner, id, key }: ContextRef) => {
+      const res = await api[":owner"][":id"].contexts[":key"].$delete({ param: { owner, id, key } });
+      if (!res.ok) throw new ApiError(`${res.status} ${res.statusText}`);
+    },
+    onSuccess: invalidateAll,
   });
+
+// kind: file の本体の URL
+export const contextFileUrl = ({ owner, id, key }: ContextRef, download = false) =>
+  `/api/${owner}/${encodeURIComponent(id)}/contexts/${encodeURIComponent(key)}/file${download ? "?download=1" : ""}`;

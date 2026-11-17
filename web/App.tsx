@@ -12,6 +12,7 @@ import { Review } from "./screens/Review";
 
 export function App() {
   const route = useRoute();
+  usePreventFileNavigation();
   const projectMatch = route.match(/^\/projects\/(.+)$/);
 
   const screen = projectMatch ? (
@@ -74,6 +75,21 @@ function Header({ route }: { route: string }) {
       </nav>
     </header>
   );
+}
+
+// 落とし先以外にファイルを落としたとき、ブラウザがそのファイルを開いて画面を離れないようにする
+function usePreventFileNavigation() {
+  useEffect(() => {
+    const prevent = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    };
+    window.addEventListener("dragover", prevent);
+    window.addEventListener("drop", prevent);
+    return () => {
+      window.removeEventListener("dragover", prevent);
+      window.removeEventListener("drop", prevent);
+    };
+  }, []);
 }
 
 function ErrorToast() {

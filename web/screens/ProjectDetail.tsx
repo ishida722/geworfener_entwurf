@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ProjectStatus } from "../../src/db/schema";
 import { useCreateTask, useProjects, useProjectTasks, useUpdateProject, useWarnings, type TaskStatus } from "../api";
+import { ContextPanel } from "../components/ContextPanel";
 import { TaskList } from "../components/TaskCard";
 import { Button, Empty, inputClass, Loading, Section } from "../components/ui";
 import { PROJECT_STATUS_LABEL, STATUS_LABEL } from "../labels";
@@ -71,6 +72,8 @@ export function ProjectDetail({ id }: { id: string }) {
           次の一手(next)がありません。思いつかないなら、完了条件が曖昧か、意味を失っているのかもしれません。
         </p>
       )}
+
+      <ContextPanel owner="projects" ownerId={id} />
 
       <AddTask projectId={id} />
 
