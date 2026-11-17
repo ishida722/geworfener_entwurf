@@ -163,7 +163,7 @@ async function applyTransition(
   const { db, d1 } = ctx;
   const update = db
     .update(task)
-    .set({ ...patch, status: to, updatedAt: now })
+    .set({ ...patch, status: to, position: BOTTOM_POSITION, updatedAt: now })
     .where(and(eq(task.id, current.id), eq(task.status, current.status), extraWhere))
     .toSQL();
   // 更新が1行に当たったときだけ後続の INSERT が効くよう changes() で連鎖させる。
@@ -212,11 +212,15 @@ export async function claimNextTask(
   return undefined;
 }
 
-// 締切 → 実行予定日 → 作成日時 の順。NULL は後ろ
-export const TASK_ORDER = [
-  sql`${task.dueOn} IS NULL`,
-  task.dueOn,
-  sql`${task.scheduledOn} IS NULL`,
-  task.scheduledOn,
-  task.createdAt,
-] as const;
+// 人間が並べた優先順位の順
+export const TASK_ORDER = [task.position, task.createdAt] as const;
+
+// 末尾の並び順。状態が変わったタスクは移動先の列の一番下に置く
+export const BOTTOM_POSITION = sql<number>`(SELECT COALESCE(MAX(${task.position}), 0) + 1 FROM ${task})`;
+
+export async function bottomPosition(ctx: DomainContext): Promise<number> {
+  const row = await ctx.d1
+    .prepare("SELECT COALESCE(MAX(position), 0) + 1 AS position FROM task")
+    .first<{ position: number }>();
+  return row!.position;
+}

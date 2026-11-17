@@ -3,6 +3,7 @@ import { ERROR_EVENT, useInbox, useInReview } from "./api";
 import { QuickAdd } from "./components/QuickAdd";
 import { TaskDrawerProvider } from "./components/TaskDrawer";
 import { href, useRoute } from "./router";
+import { Board } from "./screens/Board";
 import { Home } from "./screens/Home";
 import { Inbox } from "./screens/Inbox";
 import { ProjectDetail } from "./screens/ProjectDetail";
@@ -17,6 +18,8 @@ export function App() {
     <ProjectDetail id={projectMatch[1]!} />
   ) : route === "/inbox" ? (
     <Inbox />
+  ) : route === "/board" ? (
+    <Board />
   ) : route === "/review" ? (
     <Review />
   ) : route === "/projects" ? (
@@ -27,7 +30,8 @@ export function App() {
 
   return (
     <TaskDrawerProvider>
-      <div className="mx-auto min-h-dvh max-w-2xl px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-16">
+      {/* ボードは列を横に並べるので画面幅いっぱいに使う */}
+      <div className={`mx-auto min-h-dvh px-4 ${route === "/board" ? "max-w-none" : "max-w-2xl"} pt-[max(1rem,env(safe-area-inset-top))] pb-16`}>
         <Header route={route} />
         <div className="mt-4 mb-6">
           <QuickAdd />
@@ -45,6 +49,7 @@ function Header({ route }: { route: string }) {
   const tabs = [
     { path: "/", label: "今日" },
     { path: "/inbox", label: "Inbox", count: inbox?.length },
+    { path: "/board", label: "ボード" },
     { path: "/review", label: "レビュー", count: review?.length },
     { path: "/projects", label: "プロジェクト" },
   ];

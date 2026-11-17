@@ -3,7 +3,7 @@ import { comment, project, task, taskEvent, type Task, type TaskStatus } from ".
 import { USER_ID, type Actor } from "./actor";
 import { newId, type DomainContext } from "./context";
 import { DomainError, translateConstraintErrors } from "./errors";
-import { getTaskOrThrow } from "./transitions";
+import { bottomPosition, getTaskOrThrow } from "./transitions";
 
 export type CreateTaskInput = {
   title: string;
@@ -30,6 +30,7 @@ export async function createTask(
   if (projectId !== null) await assertProjectExists(ctx, projectId);
 
   const now = ctx.now.toISOString();
+  const position = await bottomPosition(ctx);
   const row: Task = {
     id: newId(),
     title: input.title,
@@ -40,6 +41,7 @@ export async function createTask(
     dueOn: input.dueOn ?? null,
     scheduledOn: input.scheduledOn ?? null,
     completedAt: null,
+    position,
     createdAt: now,
     updatedAt: now,
   };

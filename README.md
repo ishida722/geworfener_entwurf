@@ -52,6 +52,7 @@ curl -s -X POST $API/tasks/<taskId>/transition -H 'Content-Type: application/jso
 | 画面 | 内容 |
 |---|---|
 | 今日 | 今日の予定、作業中、エージェントからのレビュー待ち、プロジェクト別の次の一手(人間のビュー) |
+| ボード | プロジェクト横断のカンバン(後で / 次 / エージェント待ち / 作業中 / レビュー待ち / 完了(7日))。カードをドラッグして状態の変更と優先順位の並び替えができる |
 | Inbox | 一件ずつプロジェクトを決めて「次にやる / 後で / 捨てる」 |
 | レビュー | エージェントの作業結果を承認・差し戻し |
 | プロジェクト | 警告、進行中 / いつか / 終わったもの、プロジェクトごとのタスク |
@@ -95,6 +96,8 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | PATCH/DELETE | `/api/projects/:id/notes/:noteId` | メモの編集・削除(人間のみ) |
 | POST/GET/PATCH | `/api/tasks[/:id]` | タスク(状態以外の属性) |
 | POST | `/api/tasks/:id/transition` | 状態遷移 `{to, projectId?, agentId?, comment?}` |
+| GET | `/api/views/board` | ボード(active なプロジェクトのタスク、優先順位の順) |
+| POST | `/api/tasks/:id/move` | ボードでの移動 `{to?, prevId?, nextId?}`(列の変更と並び替え) |
 | POST | `/api/tasks/:id/comments` | コメント |
 | GET | `/api/tasks/:id/effective-contexts[/:key]` | タスク + プロジェクトの Context |
 | GET/PUT/DELETE | `/api/{projects,tasks}/:id/contexts[/:key]` | Context の管理(text / url) |

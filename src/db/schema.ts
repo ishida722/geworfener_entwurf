@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -79,6 +80,8 @@ export const task = sqliteTable(
     dueOn: text("due_on"),
     scheduledOn: text("scheduled_on"),
     completedAt: text("completed_at"),
+    // 並び順(優先順位)。小さいほど上。状態をまたいだ全体で一つの順序を持ち、各列ではその相対順で並べる
+    position: real("position").notNull().default(0),
     createdAt: text("created_at").notNull(),
     updatedAt: text("updated_at").notNull(),
   },
@@ -99,6 +102,7 @@ export const task = sqliteTable(
     ),
     index("task_status_idx").on(t.status),
     index("task_project_idx").on(t.projectId),
+    index("task_status_position_idx").on(t.status, t.position),
   ],
 );
 

@@ -25,6 +25,12 @@ export const transitionSchema = z.object({
   comment: z.string().optional(),
 });
 
+export const moveSchema = z.object({
+  to: z.enum(TASK_STATUSES).optional(),
+  prevId: z.string().nullish(),
+  nextId: z.string().nullish(),
+});
+
 export const commentSchema = z.object({ body: z.string().min(1) });
 
 export const createProjectSchema = z.object({

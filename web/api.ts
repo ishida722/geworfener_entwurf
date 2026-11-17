@@ -40,6 +40,8 @@ const invalidateAll = () => queryClient.invalidateQueries();
 
 // --- 取得 ---
 
+const BOARD_KEY = ["views", "board"] as const;
+
 export const useHumanView = () =>
   useQuery({ queryKey: ["views", "human"], queryFn: () => unwrap(api.views.human.$get()) });
 export const useTodayView = () =>
@@ -51,6 +53,8 @@ export const useInReview = () =>
     queryKey: ["views", "in-review"],
     queryFn: () => unwrap(api.views["in-review"].$get()),
   });
+export const useBoard = () =>
+  useQuery({ queryKey: BOARD_KEY, queryFn: () => unwrap(api.views.board.$get()) });
 export const useWarnings = () =>
   useQuery({ queryKey: ["warnings"], queryFn: () => unwrap(api.warnings.$get()) });
 export const useProjects = () =>
@@ -103,6 +107,31 @@ export const useTransition = () =>
       unwrap(api.tasks[":id"].transition.$post({ param: { id }, json })),
     onSuccess: invalidateAll,
   });
+
+type MoveInput = { id: string; to?: TaskStatus; prevId: string | null; nextId: string | null };
+
+// ボードでのカード移動。結果を待たずに画面上で動かし、終わったら取り直す
+export const useMoveTask = () =>
+  useMutation({
+    mutationFn: ({ id, ...json }: MoveInput) => unwrap(api.tasks[":id"].move.$post({ param: { id }, json })),
+    onMutate: async (input) => {
+      await queryClient.cancelQueries({ queryKey: BOARD_KEY });
+      queryClient.setQueryData<TaskWithProject[]>(BOARD_KEY, (tasks) => tasks && placeTask(tasks, input));
+    },
+    onSettled: invalidateAll,
+  });
+
+// 一覧の中でタスクを prev の直後(なければ next の直前、どちらもなければ末尾)に置き直す
+function placeTask(tasks: TaskWithProject[], { id, to, prevId, nextId }: MoveInput): TaskWithProject[] {
+  const moving = tasks.find((t) => t.id === id);
+  if (!moving) return tasks;
+  const rest = tasks.filter((t) => t.id !== id);
+  const placed = { ...moving, status: to ?? moving.status };
+  const prevIndex = prevId ? rest.findIndex((t) => t.id === prevId) : -1;
+  const nextIndex = nextId ? rest.findIndex((t) => t.id === nextId) : -1;
+  const at = prevIndex >= 0 ? prevIndex + 1 : nextIndex >= 0 ? nextIndex : rest.length;
+  return [...rest.slice(0, at), placed, ...rest.slice(at)];
+}
 
 export const useAddComment = () =>
   useMutation({

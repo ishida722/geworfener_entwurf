@@ -16,6 +16,7 @@ import {
   uploadContextFile,
   type ContextFile,
 } from "../domain/contexts";
+import { boardView, moveTask } from "../domain/board";
 import { DomainError, type DomainErrorCode } from "../domain/errors";
 import {
   addProjectNote,
@@ -42,6 +43,7 @@ import {
   createAgentSchema,
   createProjectSchema,
   createTaskSchema,
+  moveSchema,
   noteSchema,
   putContextSchema,
   transitionSchema,
@@ -96,6 +98,7 @@ export const api = new Hono<AppEnv>()
   .get("/views/today", async (c) => c.json(await todayView(c.var.ctx)))
   .get("/views/inbox", async (c) => c.json(await inboxView(c.var.ctx)))
   .get("/views/in-review", async (c) => c.json(await inReviewView(c.var.ctx)))
+  .get("/views/board", requireUser, async (c) => c.json(await boardView(c.var.ctx)))
   .get("/warnings", requireUser, async (c) => c.json(await getWarnings(c.var.ctx)))
 
   // --- プロジェクト ---
@@ -143,6 +146,11 @@ export const api = new Hono<AppEnv>()
   .post("/tasks/:id/transition", json(transitionSchema), async (c) => {
     const { to, ...opts } = c.req.valid("json");
     return c.json(await transitionTask(c.var.ctx, c.var.actor, c.req.param("id"), to, opts));
+  })
+  // ボードでの移動(列の変更と並び替え)
+  .post("/tasks/:id/move", requireUser, json(moveSchema), async (c) => {
+    const input = c.req.valid("json");
+    return c.json(await moveTask(c.var.ctx, c.var.actor, c.req.param("id"), input));
   })
   .post("/tasks/:id/comments", json(commentSchema), async (c) => {
     const { body } = c.req.valid("json");
