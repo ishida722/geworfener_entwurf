@@ -17,6 +17,7 @@ import {
   type ContextFile,
 } from "../domain/contexts";
 import { boardView, moveTask } from "../domain/board";
+import { detectContextKind } from "../domain/contextKind";
 import { DomainError, type DomainErrorCode } from "../domain/errors";
 import {
   addProjectNote,
@@ -194,8 +195,13 @@ export const api = new Hono<AppEnv>()
   })
   .put("/:owner/:id/contexts/:key", requireUser, json(putContextSchema), async (c) => {
     const owner = toOwnerType(ownerType.parse(c.req.param("owner")));
-    const input = c.req.valid("json");
-    return c.json(await putContext(c.var.ctx, owner, c.req.param("id"), c.req.param("key"), input));
+    const { kind, ...input } = c.req.valid("json");
+    return c.json(
+      await putContext(c.var.ctx, owner, c.req.param("id"), c.req.param("key"), {
+        ...input,
+        kind: kind ?? detectContextKind(input.value),
+      }),
+    );
   })
   // multipart/form-data で file と description を送る。同じ key があれば置き換える
   .put("/:owner/:id/contexts/:key/file", requireUser, form(uploadContextFileSchema), async (c) => {

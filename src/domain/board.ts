@@ -5,26 +5,29 @@ import type { DomainContext } from "./context";
 import { DomainError } from "./errors";
 import { getTaskOrThrow, TASK_ORDER, transitionTask } from "./transitions";
 
-// ボードに並べる状態。inbox は未整理なので Inbox 画面で扱う
-export const BOARD_STATUSES = ["later", "next", "standby", "doing", "in_review", "done"] as const;
+// ボードに並べる状態。inbox も並べ、見ながら整理できるようにする
+export const BOARD_STATUSES = ["inbox", "later", "next", "standby", "doing", "in_review", "done"] as const;
 export type BoardStatus = (typeof BOARD_STATUSES)[number];
 
 // 完了の列に出す期間
 const DONE_DAYS = 7;
 
-// プロジェクト横断のボード。active なプロジェクトのタスクを優先順位の順で返す
+// プロジェクト横断のボード。inbox(プロジェクト未定を含む)と、active なプロジェクトのタスクを優先順位の順で返す
 export function boardView(ctx: DomainContext) {
   const doneSince = new Date(ctx.now.getTime() - DONE_DAYS * 24 * 60 * 60 * 1000).toISOString();
   return ctx.db
     .select({ ...getTableColumns(task), projectName: project.name })
     .from(task)
-    .innerJoin(project, eq(task.projectId, project.id))
+    .leftJoin(project, eq(task.projectId, project.id))
     .where(
-      and(
-        eq(project.status, "active"),
-        or(
-          inArray(task.status, ["later", "next", "standby", "doing", "in_review"]),
-          and(eq(task.status, "done"), gte(task.completedAt, doneSince)),
+      or(
+        eq(task.status, "inbox"),
+        and(
+          eq(project.status, "active"),
+          or(
+            inArray(task.status, ["later", "next", "standby", "doing", "in_review"]),
+            and(eq(task.status, "done"), gte(task.completedAt, doneSince)),
+          ),
         ),
       ),
     )
@@ -37,6 +40,8 @@ export type MoveTaskInput = {
   // 移動先で直前・直後に来るタスク。どちらもなければ列の末尾
   prevId?: string | null;
   nextId?: string | null;
+  // inbox から出すときの所属プロジェクト
+  projectId?: string;
 };
 
 // 並び順の間隔がこれより狭くなったら振り直す
@@ -58,7 +63,7 @@ export async function moveTask(
   await loadNeighbors(ctx, input, target);
 
   if (target !== current.status) {
-    current = await transitionTask(ctx, actor, taskId, target);
+    current = await transitionTask(ctx, actor, taskId, target, { projectId: input.projectId });
   }
 
   let { prev, next } = await loadNeighbors(ctx, input, target);

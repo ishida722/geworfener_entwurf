@@ -113,7 +113,14 @@ export const useTransition = () =>
     onSuccess: invalidateAll,
   });
 
-type MoveInput = { id: string; to?: TaskStatus; prevId: string | null; nextId: string | null };
+type MoveInput = {
+  id: string;
+  to?: TaskStatus;
+  prevId: string | null;
+  nextId: string | null;
+  // inbox から出すときの所属プロジェクト
+  projectId?: string;
+};
 
 // ボードでのカード移動。結果を待たずに画面上で動かし、終わったら取り直す
 export const useMoveTask = () =>
@@ -127,11 +134,12 @@ export const useMoveTask = () =>
   });
 
 // 一覧の中でタスクを prev の直後(なければ next の直前、どちらもなければ末尾)に置き直す
-function placeTask(tasks: TaskWithProject[], { id, to, prevId, nextId }: MoveInput): TaskWithProject[] {
+function placeTask(tasks: TaskWithProject[], input: MoveInput): TaskWithProject[] {
+  const { id, to, prevId, nextId } = input;
   const moving = tasks.find((t) => t.id === id);
   if (!moving) return tasks;
   const rest = tasks.filter((t) => t.id !== id);
-  const placed = { ...moving, status: to ?? moving.status };
+  const placed = { ...moving, status: to ?? moving.status, projectId: input.projectId ?? moving.projectId };
   const prevIndex = prevId ? rest.findIndex((t) => t.id === prevId) : -1;
   const nextIndex = nextId ? rest.findIndex((t) => t.id === nextId) : -1;
   const at = prevIndex >= 0 ? prevIndex + 1 : nextIndex >= 0 ? nextIndex : rest.length;

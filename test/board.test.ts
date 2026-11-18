@@ -97,6 +97,18 @@ describe("ボード", () => {
     expect((await boardView(makeCtx())).map((t) => t.title)).toEqual(["今週完了"]);
   });
 
+  it("inbox(プロジェクト未定を含む)も並べ、プロジェクトを決めて別の列へ移せる", async () => {
+    const p = await makeProject();
+    const loose = await createTask(makeCtx(), USER, { title: "未整理" });
+    expect(await column("inbox")).toEqual(["未整理"]);
+
+    // プロジェクト未定のままでは inbox から出せない
+    await expect(moveTask(makeCtx(), USER, loose.id, { to: "next" })).rejects.toMatchObject({ code: "validation" });
+    const moved = await moveTask(makeCtx(), USER, loose.id, { to: "next", projectId: p.id });
+    expect(moved).toMatchObject({ status: "next", projectId: p.id });
+    expect(await column("next")).toEqual(["未整理"]);
+  });
+
   it("エージェントは移動 API を使えない", async () => {
     const p = await makeProject();
     const [a] = await nextTasks(p.id, ["A"]);

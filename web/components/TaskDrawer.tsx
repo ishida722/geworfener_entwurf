@@ -17,6 +17,9 @@ import { Badge, Button, inputClass, Loading } from "./ui";
 
 const OpenTaskContext = createContext<(id: string) => void>(() => {});
 export const useOpenTask = () => useContext(OpenTaskContext);
+// 詳細パネルで開いているタスク。カードの強調表示などに使う
+const OpenTaskIdContext = createContext<string | null>(null);
+export const useOpenTaskId = () => useContext(OpenTaskIdContext);
 
 export function TaskDrawerProvider({ children }: { children: ReactNode }) {
   const [taskId, setTaskId] = useState<string | null>(null);
@@ -30,15 +33,23 @@ export function TaskDrawerProvider({ children }: { children: ReactNode }) {
 
   return (
     <OpenTaskContext.Provider value={setTaskId}>
-      {children}
-      {taskId && (
-        <div className="fixed inset-0 z-30 flex justify-end">
-          <button type="button" aria-label="閉じる" className="absolute inset-0 bg-black/25" onClick={() => setTaskId(null)} />
-          <aside className="relative flex h-full w-full max-w-lg flex-col overflow-y-auto bg-bg shadow-2xl">
-            <TaskDetail key={taskId} id={taskId} onClose={() => setTaskId(null)} />
-          </aside>
-        </div>
-      )}
+      <OpenTaskIdContext.Provider value={taskId}>
+        {children}
+        {taskId && (
+          // 広い画面では背景を覆わず、開いたまま後ろのカードを押して別のタスクに切り替えられるようにする
+          <div className="pointer-events-none fixed inset-0 z-30 flex justify-end">
+            <button
+              type="button"
+              aria-label="閉じる"
+              className="pointer-events-auto absolute inset-0 bg-black/25 sm:hidden"
+              onClick={() => setTaskId(null)}
+            />
+            <aside className="pointer-events-auto relative flex h-full w-full max-w-lg flex-col overflow-y-auto border-l border-line bg-bg shadow-2xl">
+              <TaskDetail key={taskId} id={taskId} onClose={() => setTaskId(null)} />
+            </aside>
+          </div>
+        )}
+      </OpenTaskIdContext.Provider>
     </OpenTaskContext.Provider>
   );
 }

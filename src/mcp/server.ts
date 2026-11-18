@@ -58,7 +58,7 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
     "list_context",
     {
       description:
-        "タスク実行に使える Context(タスク + 所属プロジェクト)の key と description の一覧。description を見て必要なものだけ get_context で取得する",
+        "タスク実行に使える Context(タスク + 所属プロジェクト)の key と description の一覧。description(空なら key)を見て必要なものだけ get_context で取得する",
       inputSchema: { taskId },
       annotations: { readOnlyHint: true },
     },

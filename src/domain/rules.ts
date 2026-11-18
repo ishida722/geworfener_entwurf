@@ -15,6 +15,7 @@ export const TRANSITIONS: readonly Rule[] = [
   { from: "next", to: "later", actors: USER_ONLY },
   // エージェント
   { from: "next", to: "standby", actors: USER_ONLY }, // エージェントに渡す
+  { from: "inbox", to: "standby", actors: USER_ONLY }, // inbox から直接エージェントに渡す
   { from: "standby", to: "next", actors: USER_ONLY }, // 取り下げ
   { from: "standby", to: "doing", actors: AGENT_ONLY }, // 取得(claimTask 経由)
   { from: "doing", to: "in_review", actors: AGENT_ONLY },

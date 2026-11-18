@@ -26,6 +26,7 @@ const TRANSITION_LABEL: Partial<Record<`${TaskStatus}>${TaskStatus}`, string>> =
   "next>later": "後でにする",
   "next>doing": "着手する",
   "next>standby": "エージェントに渡す",
+  "inbox>standby": "エージェントに渡す",
   "standby>next": "取り下げる",
   "doing>next": "中断する",
   "doing>done": "完了",

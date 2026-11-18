@@ -29,6 +29,7 @@ export const moveSchema = z.object({
   to: z.enum(TASK_STATUSES).optional(),
   prevId: z.string().nullish(),
   nextId: z.string().nullish(),
+  projectId: z.string().optional(),
 });
 
 export const commentSchema = z.object({ body: z.string().trim().min(1) });
@@ -46,14 +47,16 @@ export const noteSchema = z.object({ body: z.string().trim().min(1) });
 
 // file はアップロード(uploadContextFileSchema)で作る
 export const putContextSchema = z.object({
-  kind: z.enum(CONTEXT_KINDS).exclude(["file"]),
+  // 省略すると値から自動で判別する(1 行の http(s) URL なら url、それ以外は text)
+  kind: z.enum(CONTEXT_KINDS).exclude(["file"]).optional(),
   value: z.string(),
-  description: z.string().min(1),
+  // 「いつ必要か」。key だけで十分なときは省略できる
+  description: z.string().trim().default(""),
 });
 
 export const uploadContextFileSchema = z.object({
   file: z.instanceof(File, { message: "file を指定してください" }),
-  description: z.string().trim().min(1),
+  description: z.string().trim().default(""),
 });
 
 export const createAgentSchema = z.object({ name: z.string().min(1) });

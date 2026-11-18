@@ -104,7 +104,6 @@ describe("Context のファイル", () => {
     expect(json.status).toBe(400);
 
     expect((await upload(`/tasks/${task.id}/contexts/spec/file`, new File([], "empty.txt"))).status).toBe(400);
-    expect((await upload(`/tasks/${task.id}/contexts/spec/file`, textFile(), "")).status).toBe(400);
     expect((await upload(`/tasks/nope/contexts/spec/file`, textFile())).status).toBe(404);
 
     // text の Context はファイルとして取得できない
@@ -113,6 +112,18 @@ describe("Context のファイル", () => {
       json: { kind: "text", value: "x", description: "d" },
     });
     expect((await call(`/tasks/${task.id}/contexts/memo/file`)).status).toBe(400);
+  });
+
+  it("説明(いつ必要か)は省略できる", async () => {
+    const { task } = await makeTask();
+    const file = await upload(`/tasks/${task.id}/contexts/spec/file`, textFile(), "");
+    expect(await file.json()).toMatchObject({ key: "spec", description: "" });
+    const text = await call(`/tasks/${task.id}/contexts/repo`, {
+      method: "PUT",
+      json: { kind: "url", value: "https://example.com/repo" },
+    });
+    expect(text.status).toBe(200);
+    expect(await text.json()).toMatchObject({ key: "repo", description: "" });
   });
 
   it("エージェントはアップロードできない", async () => {

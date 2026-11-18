@@ -25,11 +25,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { nextStatuses } from "../../src/domain/rules";
 import { useBoard, useMoveTask, type TaskStatus, type TaskWithProject } from "../api";
 import { movesNext } from "../components/TaskCard";
-import { useOpenTask } from "../components/TaskDrawer";
-import { Badge, Loading } from "../components/ui";
+import { ProjectPicker } from "../components/ProjectPicker";
+import { useOpenTask, useOpenTaskId } from "../components/TaskDrawer";
+import { Badge, Button, Loading } from "../components/ui";
 import { shortDate, todayString } from "../labels";
 
 const COLUMNS = [
+  { status: "inbox", label: "Inbox" },
   { status: "later", label: "後で" },
   { status: "next", label: "次" },
   { status: "standby", label: "エージェント待ち" },
@@ -68,6 +70,9 @@ export function Board() {
   // ドラッグ中だけ使う並び。サーバーのデータ(楽観的更新を含む)が変わったら破棄する
   const [draft, setDraft] = useState<Columns | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
+  // プロジェクト未定の inbox のカードを他の列へ移すとき、プロジェクトを選ぶまで保留する
+  const [pending, setPending] = useState<PendingMove | null>(null);
+  const drawerOpen = useOpenTaskId() !== null;
   // ドラッグ中の再取得(フォーカス時など)では並びを捨てない
   const dragging = useRef(false);
   useEffect(() => {
@@ -148,10 +153,12 @@ export function Board() {
     }
     // 楽観的更新でボードのデータが変わると draft は破棄される
     setDraft({ ...draft, [column]: list });
-    move.mutate(
-      { id: task.id, to: column === task.status ? undefined : column, prevId, nextId },
-      { onError: () => setDraft(null) },
-    );
+    const input = { id: task.id, to: column === task.status ? undefined : column, prevId, nextId };
+    if (task.status === "inbox" && column !== "inbox" && !task.projectId) {
+      setPending({ ...input, title: task.title });
+      return;
+    }
+    move.mutate(input, { onError: () => setDraft(null) });
   };
 
   return (
@@ -178,9 +185,70 @@ export function Board() {
             dimmed={!!active && !canDrop(active, status)}
           />
         ))}
+        {/* 詳細パネル(幅 32rem)に隠れる右端の列までスクロールできるようにする */}
+        {drawerOpen && <div aria-hidden className="hidden w-[32rem] shrink-0 sm:block" />}
       </div>
       <DragOverlay>{active && <CardBody task={active} lifted />}</DragOverlay>
+      {pending && (
+        <ChooseProject
+          pending={pending}
+          onCancel={() => {
+            setPending(null);
+            setDraft(null);
+          }}
+          onChoose={(projectId) => {
+            const { title: _, ...input } = pending;
+            setPending(null);
+            move.mutate({ ...input, projectId }, { onError: () => setDraft(null) });
+          }}
+        />
+      )}
     </DndContext>
+  );
+}
+
+type PendingMove = {
+  id: string;
+  to?: TaskStatus;
+  prevId: string | null;
+  nextId: string | null;
+  title: string;
+};
+
+// inbox のカードをプロジェクト未定のまま他の列へ移したときに、プロジェクトを選ぶ
+function ChooseProject({
+  pending,
+  onCancel,
+  onChoose,
+}: {
+  pending: PendingMove;
+  onCancel: () => void;
+  onChoose: (projectId: string) => void;
+}) {
+  const [projectId, setProjectId] = useState<string | null>(null);
+  return (
+    <div className="fixed inset-0 z-30 flex items-center justify-center bg-ink/30 p-4" onClick={onCancel}>
+      <div
+        role="dialog"
+        aria-label="プロジェクトを選ぶ"
+        className="w-full max-w-sm space-y-3 rounded-xl bg-bg p-4 shadow-lg"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === "Escape" && onCancel()}
+      >
+        <p className="text-sm">
+          「{pending.title}」をどのプロジェクトに入れますか?
+        </p>
+        <ProjectPicker value={projectId} onChange={setProjectId} allowEmpty={false} />
+        <div className="flex justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={onCancel}>
+            やめる
+          </Button>
+          <Button size="sm" variant="primary" disabled={!projectId} onClick={() => projectId && onChoose(projectId)}>
+            移す
+          </Button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -222,6 +290,7 @@ function Column({
 
 function SortableCard({ task }: { task: TaskWithProject }) {
   const openTask = useOpenTask();
+  const selected = useOpenTaskId() === task.id;
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   return (
     <div
@@ -238,7 +307,7 @@ function SortableCard({ task }: { task: TaskWithProject }) {
         }
         listeners?.onKeyDown?.(e);
       }}
-      className={`rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-user ${isDragging ? "opacity-30" : ""}`}
+      className={`rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-user ${selected ? "ring-2 ring-user" : ""} ${isDragging ? "opacity-30" : ""}`}
     >
       <CardBody task={task} />
     </div>

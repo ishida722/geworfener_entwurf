@@ -7,6 +7,7 @@ import {
   useUploadContextFile,
   type ContextOwner,
 } from "../api";
+import { detectContextKind } from "../../src/domain/contextKind";
 import { Button, inputClass } from "./ui";
 
 // サーバー側の上限(src/domain/contexts.ts の MAX_FILE_BYTES)と合わせる
@@ -150,6 +151,7 @@ function ContextRow({ item, editable }: { item: Item; editable: boolean }) {
   }
 
   const fileName = item.kind === "file" ? item.value.split("/").pop() : null;
+  const href = item.kind === "url" ? safeUrl(item.value) : null;
   return (
     <li className="rounded-lg border border-line bg-surface px-3 py-2 text-sm">
       <div className="flex items-start justify-between gap-2">
@@ -159,7 +161,7 @@ function ContextRow({ item, editable }: { item: Item; editable: boolean }) {
             {item.kind}
             {!editable && " ・ プロジェクト"}
           </span>
-          <p className="text-xs text-muted">{item.description}</p>
+          {item.description && <p className="text-xs text-muted">{item.description}</p>}
         </button>
         <div className="flex shrink-0 items-center gap-0.5">
           {item.kind === "file" && (
@@ -171,6 +173,11 @@ function ContextRow({ item, editable }: { item: Item; editable: boolean }) {
                 保存
               </a>
             </>
+          )}
+          {href && (
+            <a href={href} target="_blank" rel="noreferrer" className="rounded px-1.5 py-1 text-xs text-user hover:bg-sunken">
+              開く
+            </a>
           )}
           {editable && item.kind !== "file" && (
             <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>
@@ -191,11 +198,29 @@ function ContextRow({ item, editable }: { item: Item; editable: boolean }) {
       </div>
       {open && (
         <p className="mt-2 rounded bg-sunken px-2 py-1.5 font-mono text-xs break-all whitespace-pre-wrap">
-          {item.kind === "file" ? fileName : item.value}
+          {href ? (
+            <a href={href} target="_blank" rel="noreferrer" className="text-user hover:underline">
+              {item.value}
+            </a>
+          ) : item.kind === "file" ? (
+            fileName
+          ) : (
+            item.value
+          )}
         </p>
       )}
     </li>
   );
+}
+
+// リンクにしてよい URL だけを返す(javascript: などは開かない)
+function safeUrl(value: string): string | null {
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
 }
 
 function TextForm({
@@ -213,8 +238,9 @@ function TextForm({
 }) {
   const put = usePutContext();
   const [key, setKey] = useState(initial?.key ?? "");
-  const [kind, setKind] = useState<"text" | "url">(initial?.kind === "url" ? "url" : "text");
   const [value, setValue] = useState(initial?.value ?? "");
+  // URL かテキストかは値から自動で判別する
+  const kind = detectContextKind(value);
   const [description, setDescription] = useState(initial?.description ?? "");
   const overwrites = !initial && existingKeys?.has(key.trim());
 
@@ -223,27 +249,27 @@ function TextForm({
       className="space-y-2 rounded-lg border border-line bg-sunken p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        put.mutate({ owner, id: ownerId, key: key.trim(), kind, value, description: description.trim() }, { onSuccess: onDone });
+        put.mutate(
+          { owner, id: ownerId, key: key.trim(), kind, value: kind === "url" ? value.trim() : value, description: description.trim() },
+          { onSuccess: onDone },
+        );
       }}
     >
-      <div className="flex gap-2">
-        <input
-          className={inputClass}
-          placeholder="key(例: repo, spec)"
-          value={key}
-          disabled={!!initial}
-          onChange={(e) => setKey(e.target.value)}
-        />
-        <select className={`${inputClass} w-24`} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
-          <option value="text">text</option>
-          <option value="url">url</option>
-        </select>
-      </div>
-      {overwrites && <p className="text-xs text-warn">同じ key の Context を置き換えます</p>}
-      <textarea className={inputClass} rows={3} placeholder="内容 / URL" value={value} onChange={(e) => setValue(e.target.value)} />
       <input
         className={inputClass}
-        placeholder="いつ必要か(エージェントが取得を判断する説明)"
+        placeholder="key(例: repo, spec)"
+        value={key}
+        disabled={!!initial}
+        onChange={(e) => setKey(e.target.value)}
+      />
+      {overwrites && <p className="text-xs text-warn">同じ key の Context を置き換えます</p>}
+      <textarea className={inputClass} rows={3} placeholder="内容 / URL" value={value} onChange={(e) => setValue(e.target.value)} />
+      {value.trim() && (
+        <p className="text-xs text-muted">{kind === "url" ? "URL として保存します(リンクで開けます)" : "テキストとして保存します"}</p>
+      )}
+      <input
+        className={inputClass}
+        placeholder="いつ必要か(任意。key で分かるなら空欄でよい)"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
       />
@@ -251,7 +277,7 @@ function TextForm({
         <Button size="sm" variant="ghost" onClick={onDone}>
           やめる
         </Button>
-        <Button size="sm" variant="primary" type="submit" disabled={!key.trim() || !value || !description.trim() || put.isPending}>
+        <Button size="sm" variant="primary" type="submit" disabled={!key.trim() || !value || put.isPending}>
           保存
         </Button>
       </div>
@@ -300,7 +326,7 @@ function UploadForm({
 
   const update = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const tooLarge = (r: Row) => r.file.size > MAX_FILE_BYTES;
-  const ready = rows.length > 0 && rows.every((r) => r.key.trim() && r.description.trim() && !tooLarge(r));
+  const ready = rows.length > 0 && rows.every((r) => r.key.trim() && !tooLarge(r));
 
   const submit = async () => {
     setUploading(true);
@@ -335,7 +361,7 @@ function UploadForm({
           {existingKeys.has(r.key.trim()) && <p className="text-xs text-warn">同じ key の Context を置き換えます</p>}
           <input
             className={inputClass}
-            placeholder="いつ必要か(エージェントが取得を判断する説明)"
+            placeholder="いつ必要か(任意。key で分かるなら空欄でよい)"
             value={r.description}
             autoFocus={i === 0}
             onChange={(e) => update(i, { description: e.target.value })}
