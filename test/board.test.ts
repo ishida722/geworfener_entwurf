@@ -59,8 +59,8 @@ describe("ボード", () => {
   it("許可されない遷移や不正な基準は拒否し、状態を変えない", async () => {
     const p = await makeProject();
     const [a, b] = await nextTasks(p.id, ["A", "B"]);
-    // next → done は人間でも直接はできない
-    await expect(moveTask(makeCtx(), USER, a!.id, { to: "done" })).rejects.toMatchObject({
+    // next → in_review は人間にはできない
+    await expect(moveTask(makeCtx(), USER, a!.id, { to: "in_review" })).rejects.toMatchObject({
       code: "invalid_transition",
     });
     // 基準のタスクが移動先の列にない

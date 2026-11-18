@@ -1,0 +1,1 @@
+ALTER TABLE `comment` ADD `updated_at` text;

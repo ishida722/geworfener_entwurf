@@ -138,6 +138,24 @@ function placeTask(tasks: TaskWithProject[], { id, to, prevId, nextId }: MoveInp
   return [...rest.slice(0, at), placed, ...rest.slice(at)];
 }
 
+type CommentRef = { id: string; commentId: string };
+
+export const useUpdateComment = () =>
+  useMutation({
+    mutationFn: ({ id, commentId, body }: CommentRef & { body: string }) =>
+      unwrap(api.tasks[":id"].comments[":commentId"].$patch({ param: { id, commentId }, json: { body } })),
+    onSuccess: invalidateAll,
+  });
+
+export const useDeleteComment = () =>
+  useMutation({
+    mutationFn: async ({ id, commentId }: CommentRef) => {
+      const res = await api.tasks[":id"].comments[":commentId"].$delete({ param: { id, commentId } });
+      if (!res.ok) throw new ApiError(`${res.status} ${res.statusText}`);
+    },
+    onSuccess: invalidateAll,
+  });
+
 export const useAddComment = () =>
   useMutation({
     mutationFn: ({ id, body }: { id: string; body: string }) =>

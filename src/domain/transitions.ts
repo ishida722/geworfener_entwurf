@@ -41,9 +41,6 @@ export function planTransition(
   if (from === "standby" && to === "doing") {
     throw new DomainError("invalid_transition", "standby → doing は claimTask で行います");
   }
-  if (from === "doing" && to === "done" && current.assigneeType === "agent") {
-    throw new DomainError("invalid_transition", "エージェントのタスクはレビュー(in_review)を経由します");
-  }
   if (from === "in_review" && to === "standby" && !opts.comment?.trim()) {
     throw new DomainError("validation", "差し戻しにはコメントが必要です");
   }

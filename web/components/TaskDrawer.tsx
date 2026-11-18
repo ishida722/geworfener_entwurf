@@ -2,6 +2,8 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { nextStatuses } from "../../src/domain/rules";
 import {
   useAddComment,
+  useDeleteComment,
+  useUpdateComment,
   useAgents,
   useTaskDetail,
   useTransition,
@@ -139,10 +141,7 @@ function Actions({ task }: { task: DetailTask }) {
   const [agentId, setAgentId] = useState<string>("");
   const [comment, setComment] = useState("");
 
-  const targets = nextStatuses(task.status, "user").filter(
-    // エージェントのタスクはレビューを経由する
-    (to) => !(task.status === "doing" && to === "done" && task.assigneeType === "agent"),
-  );
+  const targets = nextStatuses(task.status, "user");
   const needsProject = (to: TaskStatus) => task.projectId === null && to !== "dropped" && to !== "inbox";
   const go = (to: TaskStatus, extra: { agentId?: string | null; comment?: string } = {}) =>
     transition.mutate(
@@ -274,15 +273,7 @@ function Comments({
       {comments.length > 0 && (
         <ul className="space-y-2">
           {comments.map((c) => (
-            <li
-              key={c.id}
-              className={`rounded-lg px-3 py-2 text-sm ${c.authorType === "agent" ? "bg-agent-soft" : "bg-surface border border-line"}`}
-            >
-              <div className="mb-0.5 text-xs text-muted">
-                {c.authorType === "user" ? "あなた" : agentName(c.authorId)} ・ {timeAgo(c.createdAt)}
-              </div>
-              <p className="whitespace-pre-wrap">{c.body}</p>
-            </li>
+            <CommentItem key={c.id} taskId={taskId} comment={c} agentName={agentName} />
           ))}
         </ul>
       )}
@@ -294,20 +285,7 @@ function Comments({
           add.mutate({ id: taskId, body }, { onSuccess: () => setBody("") });
         }}
       >
-        <textarea
-          className={`${inputClass} resize-y`}
-          rows={3}
-          placeholder="コメントを書く"
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          onKeyDown={(e) => {
-            // Enter は改行、Ctrl+Enter(Mac は Cmd+Enter も)で送信。変換中の Enter は無視する
-            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
+        <CommentInput value={body} onChange={setBody} placeholder="コメントを書く" />
         <div className="flex items-center justify-end gap-3">
           <span className="text-xs text-muted">Ctrl+Enter で送信</span>
           <Button type="submit" disabled={!body.trim() || add.isPending}>
@@ -316,6 +294,118 @@ function Comments({
         </div>
       </form>
     </div>
+  );
+}
+
+// Enter は改行、Ctrl+Enter(Mac は Cmd+Enter も)で送信。変換中の Enter は無視する
+function CommentInput({
+  value,
+  onChange,
+  placeholder,
+  autoFocus,
+  onCancel,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  placeholder?: string;
+  autoFocus?: boolean;
+  onCancel?: () => void;
+}) {
+  return (
+    <textarea
+      className={`${inputClass} resize-y`}
+      rows={3}
+      placeholder={placeholder}
+      value={value}
+      autoFocus={autoFocus}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          e.currentTarget.form?.requestSubmit();
+        } else if (e.key === "Escape" && onCancel) {
+          // 詳細パネルを閉じずに編集だけやめる
+          e.stopPropagation();
+          onCancel();
+        }
+      }}
+    />
+  );
+}
+
+function CommentItem({
+  taskId,
+  comment: c,
+  agentName,
+}: {
+  taskId: string;
+  comment: DetailTask["comments"][number];
+  agentName: (id: string | null) => string;
+}) {
+  const update = useUpdateComment();
+  const remove = useDeleteComment();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(c.body);
+  // 画面から操作するのは人間なので、編集・削除できるのは人間のコメントだけ
+  const mine = c.authorType === "user";
+
+  return (
+    <li
+      className={`group rounded-lg px-3 py-2 text-sm ${c.authorType === "agent" ? "bg-agent-soft" : "bg-surface border border-line"}`}
+    >
+      <div className="mb-0.5 flex items-center justify-between gap-2 text-xs text-muted">
+        <span>
+          {c.authorType === "user" ? "あなた" : agentName(c.authorId)} ・ {timeAgo(c.createdAt)}
+          {c.updatedAt && " ・ 編集済み"}
+        </span>
+        {mine && !editing && (
+          <span className="flex gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setDraft(c.body);
+                setEditing(true);
+              }}
+            >
+              編集
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={remove.isPending}
+              onClick={() => confirm("このコメントを削除しますか?") && remove.mutate({ id: taskId, commentId: c.id })}
+            >
+              削除
+            </Button>
+          </span>
+        )}
+      </div>
+      {editing ? (
+        <form
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!draft.trim() || update.isPending) return;
+            if (draft === c.body) return setEditing(false);
+            update.mutate({ id: taskId, commentId: c.id, body: draft }, { onSuccess: () => setEditing(false) });
+          }}
+        >
+          <CommentInput value={draft} onChange={setDraft} autoFocus onCancel={() => setEditing(false)} />
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
+              やめる
+            </Button>
+            <Button size="sm" variant="primary" type="submit" disabled={!draft.trim() || update.isPending}>
+              保存
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <p className="whitespace-pre-wrap">{c.body}</p>
+      )}
+    </li>
   );
 }
 

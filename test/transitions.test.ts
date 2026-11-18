@@ -105,14 +105,34 @@ describe("エージェントとの協働", () => {
     expect((await claimTask(makeCtx(), agent, t.id)).status).toBe("doing");
   });
 
-  it("エージェントのタスクは doing から直接 done にできない", async () => {
+  it("人間はどの状態からでも直接 done にできる", async () => {
+    const p = await makeProject();
+    const later = await createTask(makeCtx(), USER, { title: "later", projectId: p.id, status: "later" });
+    const next = await createTask(makeCtx(), USER, { title: "next", projectId: p.id, status: "next" });
+    const inbox = await createTask(makeCtx(), USER, { title: "inbox" });
+    for (const t of [later, next]) {
+      const done = await transitionTask(makeCtx(), USER, t.id, "done");
+      expect(done).toMatchObject({ status: "done" });
+      expect(done.completedAt).not.toBeNull();
+    }
+    // inbox からはプロジェクトを決めて完了にする
+    await expect(transitionTask(makeCtx(), USER, inbox.id, "done")).rejects.toMatchObject({ code: "validation" });
+    expect(await transitionTask(makeCtx(), USER, inbox.id, "done", { projectId: p.id })).toMatchObject({
+      status: "done",
+      projectId: p.id,
+    });
+  });
+
+  it("エージェントが作業中・取得待ちのタスクも人間は done にできる。エージェントはできない", async () => {
     const p = await makeProject();
     const agent = await makeAgent();
-    const t = await standbyTask(p.id, agent.id);
-    await claimTask(makeCtx(), agent, t.id);
-    await expect(transitionTask(makeCtx(), USER, t.id, "done")).rejects.toMatchObject({
-      code: "invalid_transition",
-    });
+    const waiting = await standbyTask(p.id, agent.id);
+    expect(await transitionTask(makeCtx(), USER, waiting.id, "done")).toMatchObject({ status: "done" });
+
+    const working = await standbyTask(p.id, agent.id);
+    await claimTask(makeCtx(), agent, working.id);
+    await expect(transitionTask(makeCtx(), agent, working.id, "done")).rejects.toMatchObject({ code: "forbidden" });
+    expect(await transitionTask(makeCtx(), USER, working.id, "done")).toMatchObject({ status: "done" });
   });
 
   it("同じタスクを二重に取得できない", async () => {

@@ -137,6 +137,8 @@ export const comment = sqliteTable(
     authorId: text("author_id").notNull(),
     body: text("body").notNull(),
     createdAt: text("created_at").notNull(),
+    // 編集した日時。編集していなければ NULL
+    updatedAt: text("updated_at"),
   },
   (t) => [
     check("comment_author_type_check", sql`${t.authorType} IN (${inList(ACTOR_TYPES)})`),

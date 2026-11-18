@@ -57,7 +57,7 @@ describe("REST API", () => {
     const created = await call("/tasks", { method: "POST", json: { title: "x" } });
     const { id } = (await created.json()) as { id: string };
 
-    const invalid = await call(`/tasks/${id}/transition`, { method: "POST", json: { to: "done" } });
+    const invalid = await call(`/tasks/${id}/transition`, { method: "POST", json: { to: "doing" } });
     expect(invalid.status).toBe(409);
 
     const bad = await call("/tasks", { method: "POST", json: { title: "" } });

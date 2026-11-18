@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { comment, project, task, taskEvent, type Task, type TaskStatus } from "../db/schema";
 import { USER_ID, type Actor } from "./actor";
 import { newId, type DomainContext } from "./context";
@@ -122,6 +122,39 @@ export async function addComment(
     })
     .returning();
   return created!;
+}
+
+// コメントの編集・削除は書いた本人だけができる
+async function getOwnCommentOrThrow(ctx: DomainContext, actor: Actor, taskId: string, commentId: string) {
+  const found = await ctx.db.query.comment.findFirst({
+    where: and(eq(comment.id, commentId), eq(comment.taskId, taskId)),
+  });
+  if (!found) throw new DomainError("not_found", `コメントが見つかりません: ${commentId}`);
+  if (found.authorType !== actor.type || found.authorId !== actor.id) {
+    throw new DomainError("forbidden", "自分のコメントのみ編集・削除できます");
+  }
+  return found;
+}
+
+export async function updateComment(
+  ctx: DomainContext,
+  actor: Actor,
+  taskId: string,
+  commentId: string,
+  body: string,
+) {
+  await getOwnCommentOrThrow(ctx, actor, taskId, commentId);
+  const [updated] = await ctx.db
+    .update(comment)
+    .set({ body, updatedAt: ctx.now.toISOString() })
+    .where(eq(comment.id, commentId))
+    .returning();
+  return updated!;
+}
+
+export async function deleteComment(ctx: DomainContext, actor: Actor, taskId: string, commentId: string) {
+  await getOwnCommentOrThrow(ctx, actor, taskId, commentId);
+  await ctx.db.delete(comment).where(eq(comment.id, commentId));
 }
 
 async function assertProjectExists(ctx: DomainContext, projectId: string) {

@@ -25,7 +25,14 @@ import {
   updateProjectNote,
 } from "../domain/notes";
 import { createProject, getProjectOrThrow, listProjects, updateProject } from "../domain/projects";
-import { addComment, createTask, getTaskDetail, updateTask } from "../domain/tasks";
+import {
+  addComment,
+  createTask,
+  deleteComment,
+  getTaskDetail,
+  updateComment,
+  updateTask,
+} from "../domain/tasks";
 import { claimNextTask, claimTask, transitionTask } from "../domain/transitions";
 import {
   humanView,
@@ -155,6 +162,17 @@ export const api = new Hono<AppEnv>()
   .post("/tasks/:id/comments", json(commentSchema), async (c) => {
     const { body } = c.req.valid("json");
     return c.json(await addComment(c.var.ctx, c.var.actor, c.req.param("id"), body), 201);
+  })
+  // 編集・削除は書いた本人のみ
+  .patch("/tasks/:id/comments/:commentId", json(commentSchema), async (c) => {
+    const { body } = c.req.valid("json");
+    const { id, commentId } = c.req.param();
+    return c.json(await updateComment(c.var.ctx, c.var.actor, id, commentId, body));
+  })
+  .delete("/tasks/:id/comments/:commentId", async (c) => {
+    const { id, commentId } = c.req.param();
+    await deleteComment(c.var.ctx, c.var.actor, id, commentId);
+    return c.body(null, 204);
   })
 
   // --- Context ---

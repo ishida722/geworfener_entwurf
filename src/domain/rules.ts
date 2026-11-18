@@ -26,6 +26,12 @@ export const TRANSITIONS: readonly Rule[] = [
   { from: "doing", to: "next", actors: USER_ONLY }, // 中断
   { from: "doing", to: "done", actors: USER_ONLY },
   { from: "done", to: "next", actors: USER_ONLY }, // 再オープン
+  // 直接完了: 人間はどの状態からでも完了にできる(doing → done と in_review → done は上で定義済み)
+  ...(["inbox", "later", "next", "standby"] as const).map((from) => ({
+    from,
+    to: "done" as const,
+    actors: USER_ONLY,
+  })),
   // 手放す・復活
   ...(["inbox", "later", "next", "standby", "doing", "in_review"] as const).map((from) => ({
     from,

@@ -31,7 +31,7 @@ export const moveSchema = z.object({
   nextId: z.string().nullish(),
 });
 
-export const commentSchema = z.object({ body: z.string().min(1) });
+export const commentSchema = z.object({ body: z.string().trim().min(1) });
 
 export const createProjectSchema = z.object({
   name: z.string().min(1),

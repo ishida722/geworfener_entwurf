@@ -84,6 +84,20 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | `add_to_inbox` | inbox に追加 |
 | `list_next` | 全プロジェクト横断の next |
 
+### エージェントに作業を頼む流れ
+
+1. 人間がタスクを「エージェントに渡す」(next → standby)。担当エージェントを指定しなければ、どのエージェントでも取得できる。実行予定日を入れておくと、その日まで取得されない
+2. エージェントに「standby のタスクを取得して処理して」と頼む。Claude Code なら、`entwurf` MCP が登録されていればこの一言で動く
+3. エージェントは次の順に作業する
+   1. `list_standby` で取得できるタスクを確認し、`claim_task` で取得する(standby → doing)
+   2. `get_task` でコメントを読む。差し戻されたタスクなら、直近のコメントに修正の指示がある
+   3. `list_context` で参照情報の一覧を見て、必要なものだけ `get_context` で取得する
+   4. 作業する。途中経過や人間への質問は `add_comment` で残す
+   5. 終わったら `submit_for_review` で何をしたかを書いてレビューに出す(doing → in_review)。続けられないときは `return_task` で理由を書いて戻す(doing → standby)
+4. 人間がレビュー画面で承認する(in_review → done)か、コメントを付けて差し戻す(in_review → standby)。差し戻したタスクは、エージェントが再び取得して修正する
+
+エージェントが作業中に気づいたことは `add_to_inbox` で Inbox に入れてもらい、人間が整理する。
+
 ## エンドポイント
 
 | メソッド | パス | 内容 |
@@ -99,6 +113,7 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | GET | `/api/views/board` | ボード(active なプロジェクトのタスク、優先順位の順) |
 | POST | `/api/tasks/:id/move` | ボードでの移動 `{to?, prevId?, nextId?}`(列の変更と並び替え) |
 | POST | `/api/tasks/:id/comments` | コメント |
+| PATCH/DELETE | `/api/tasks/:id/comments/:commentId` | コメントの編集・削除(書いた本人のみ) |
 | GET | `/api/tasks/:id/effective-contexts[/:key]` | タスク + プロジェクトの Context |
 | GET/PUT/DELETE | `/api/{projects,tasks}/:id/contexts[/:key]` | Context の管理(text / url) |
 | PUT/GET | `/api/{projects,tasks}/:id/contexts/:key/file` | ファイルのアップロード(multipart: `file`, `description`)・取得 |

@@ -48,7 +48,6 @@ function canDrop(task: TaskWithProject, to: TaskStatus): boolean {
   if (to === task.status) return true;
   if (!nextStatuses(task.status, "user").includes(to)) return false;
   if (task.status === "in_review" && to === "standby") return false;
-  if (task.status === "doing" && to === "done" && task.assigneeType === "agent") return false;
   return true;
 }
 

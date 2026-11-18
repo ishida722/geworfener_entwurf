@@ -20,6 +20,9 @@ export function TaskCard({ task, showProject = true }: { task: TaskWithProject; 
         ? { label: "完了", to: "done" as const }
         : null;
 
+  // 後で / 次 からも直接完了にできる
+  const quickDone = task.assigneeType === "user" && (task.status === "later" || task.status === "next");
+
   return (
     <div
       className={`group flex items-center gap-3 rounded-lg border border-line bg-surface py-2.5 pr-2.5 pl-3 shadow-[0_1px_0_rgba(0,0,0,0.02)] border-l-[3px] ${side === "agent" ? "border-l-agent" : "border-l-user"}`}
@@ -36,6 +39,16 @@ export function TaskCard({ task, showProject = true }: { task: TaskWithProject; 
           {task.dueOn && <Badge tone={task.dueOn <= today ? "warn" : "neutral"}>締切 {shortDate(task.dueOn)}</Badge>}
         </div>
       </button>
+      {quickDone && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={transition.isPending}
+          onClick={() => transition.mutate({ id: task.id, to: "done" })}
+        >
+          完了
+        </Button>
+      )}
       {primary && (
         <Button
           size="sm"
