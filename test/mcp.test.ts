@@ -124,5 +124,24 @@ describe("MCP", () => {
     const client = await connect(agent.token);
     const added = await call(client, "add_to_inbox", { title: "気づいたこと" });
     expect(added.json()).toMatchObject({ status: "inbox", title: "気づいたこと" });
+    expect((await getTaskDetail(makeCtx(), added.json().id)).comments).toEqual([]);
+  });
+
+  it("inbox への追加で詳細を最初のコメントとして残せる", async () => {
+    const agent = await makeAgent();
+    const client = await connect(agent.token);
+    const added = await call(client, "add_to_inbox", { title: "不具合", body: "再現手順: ..." });
+    const detail = await getTaskDetail(makeCtx(), added.json().id);
+    expect(detail.comments).toMatchObject([{ body: "再現手順: ...", authorType: "agent", authorId: agent.id }]);
+  });
+
+  it("担当していないタスクにもコメントできる", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await createTask(makeCtx(), USER, { title: "人間のタスク", projectId: p.id, status: "next" });
+    const client = await connect(agent.token);
+    const res = await call(client, "add_comment", { taskId: t.id, body: "補足です" });
+    expect(res.isError).toBe(false);
+    expect((await getTaskDetail(makeCtx(), t.id)).comments).toMatchObject([{ body: "補足です", authorType: "agent" }]);
   });
 });

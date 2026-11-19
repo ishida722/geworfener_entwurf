@@ -12,6 +12,8 @@ export type CreateTaskInput = {
   status?: Extract<TaskStatus, "inbox" | "later" | "next">;
   dueOn?: string | null;
   scheduledOn?: string | null;
+  // 起票と同時に残す詳細。最初のコメントとして保存する
+  body?: string;
 };
 
 export async function createTask(
@@ -45,6 +47,7 @@ export async function createTask(
     createdAt: now,
     updatedAt: now,
   };
+  const body = input.body?.trim();
   await translateConstraintErrors(() =>
     ctx.db.batch([
       ctx.db.insert(task).values(row),
@@ -57,6 +60,18 @@ export async function createTask(
         actorId: actor.id,
         createdAt: now,
       }),
+      ...(body
+        ? [
+            ctx.db.insert(comment).values({
+              id: newId(),
+              taskId: row.id,
+              authorType: actor.type,
+              authorId: actor.id,
+              body,
+              createdAt: now,
+            }),
+          ]
+        : []),
     ]),
   );
   return row;
@@ -106,10 +121,8 @@ export async function addComment(
   taskId: string,
   body: string,
 ) {
-  const t = await getTaskOrThrow(ctx, taskId);
-  if (actor.type === "agent" && (t.assigneeType !== "agent" || t.assigneeId !== actor.id)) {
-    throw new DomainError("forbidden", "自分に割り当てられたタスクにのみコメントできます");
-  }
+  // 担当に関係なく、人間もエージェントもどのタスクにもコメントできる
+  await getTaskOrThrow(ctx, taskId);
   const [created] = await ctx.db
     .insert(comment)
     .values({

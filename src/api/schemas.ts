@@ -9,6 +9,8 @@ export const createTaskSchema = z.object({
   status: z.enum(["inbox", "later", "next"]).optional(),
   dueOn: date.nullish(),
   scheduledOn: date.nullish(),
+  // 起票と同時に残す詳細(最初のコメントになる)
+  body: z.string().optional(),
 });
 
 export const updateTaskSchema = z.object({

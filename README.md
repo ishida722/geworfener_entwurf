@@ -78,10 +78,10 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | `claim_task` | standby → doing。taskId を省略すると先頭を取る |
 | `get_task` | 詳細・コメント・履歴 |
 | `list_context` / `get_context` | Context の一覧(key と description)と値。file はテキスト・画像・その他(blob)として中身を返す |
-| `add_comment` | コメント |
+| `add_comment` | コメント(担当に関係なく、どのタスクにも書ける) |
 | `submit_for_review` | doing → in_review |
 | `return_task` | doing → standby(続けられないとき。理由は必須) |
-| `add_to_inbox` | inbox に追加 |
+| `add_to_inbox` | inbox に追加。`body` を渡すと最初のコメントとして詳細を残せる |
 | `list_next` | 全プロジェクト横断の next |
 
 ### エージェントに作業を頼む流れ

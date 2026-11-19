@@ -89,7 +89,8 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
   server.registerTool(
     "add_comment",
     {
-      description: "タスクにコメントを残す。作業の経過や人間への質問に使う",
+      description:
+        "タスクにコメントを残す。作業の経過や人間への質問に使う。担当に関係なく、どのタスクにもコメントできる",
       inputSchema: { taskId, body: z.string().min(1) },
     },
     ({ taskId, body }) => run(() => addComment(ctx, actor, taskId, body)),
@@ -117,10 +118,14 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
   server.registerTool(
     "add_to_inbox",
     {
-      description: "思いついたことや気づいたことを inbox にタスクとして追加する",
-      inputSchema: { title: z.string().min(1) },
+      description:
+        "思いついたことや気づいたことを inbox にタスクとして追加する。経緯や再現手順などの詳細は body に書くと、最初のコメントとして残る",
+      inputSchema: {
+        title: z.string().min(1).describe("一行で分かるタイトル"),
+        body: z.string().optional().describe("詳細(任意)。最初のコメントとして保存する"),
+      },
     },
-    ({ title }) => run(() => createTask(ctx, actor, { title })),
+    ({ title, body }) => run(() => createTask(ctx, actor, { title, body })),
   );
 
   server.registerTool(

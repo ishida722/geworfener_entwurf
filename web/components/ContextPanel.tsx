@@ -287,7 +287,8 @@ function TextForm({
 
 // ファイル名から key を作る。拡張子を除き、既存や他の行と重ならないよう番号を付ける
 function keyFromName(name: string, taken: Set<string>): string {
-  const base = name.replace(/\.[^.]+$/, "").trim().replace(/\s+/g, "-") || "file";
+  // macOS のファイル名は NFD(「ク」+ 濁点)のことがあるので NFC にそろえる
+  const base = name.normalize("NFC").replace(/\.[^.]+$/, "").trim().replace(/\s+/g, "-") || "file";
   let key = base;
   for (let i = 2; taken.has(key); i++) key = `${base}-${i}`;
   taken.add(key);
