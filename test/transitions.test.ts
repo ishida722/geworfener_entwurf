@@ -135,6 +135,18 @@ describe("エージェントとの協働", () => {
     expect(await transitionTask(makeCtx(), USER, working.id, "done")).toMatchObject({ status: "done" });
   });
 
+  it("後で から直接 作業中 にできる(人間のみ)", async () => {
+    const p = await makeProject();
+    const t = await createTask(makeCtx(), USER, { title: "後回し", projectId: p.id, status: "later" });
+    const agent = await makeAgent();
+    await expect(transitionTask(makeCtx(), agent, t.id, "doing")).rejects.toMatchObject({ code: "forbidden" });
+    expect(await transitionTask(makeCtx(), USER, t.id, "doing")).toMatchObject({
+      status: "doing",
+      assigneeType: "user",
+      assigneeId: "me",
+    });
+  });
+
   it("inbox から直接エージェントに渡せる(プロジェクトは必須)", async () => {
     const p = await makeProject();
     const agent = await makeAgent();

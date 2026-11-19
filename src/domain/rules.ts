@@ -24,6 +24,7 @@ export const TRANSITIONS: readonly Rule[] = [
   { from: "in_review", to: "standby", actors: USER_ONLY }, // レビューNG
   // 人間
   { from: "next", to: "doing", actors: USER_ONLY },
+  { from: "later", to: "doing", actors: USER_ONLY }, // 後回しにしていたものにそのまま着手する
   { from: "doing", to: "next", actors: USER_ONLY }, // 中断
   { from: "doing", to: "done", actors: USER_ONLY },
   { from: "done", to: "next", actors: USER_ONLY }, // 再オープン

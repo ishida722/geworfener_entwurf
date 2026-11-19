@@ -127,7 +127,7 @@
 エージェント:   next → standby → doing → in_review → done
                                           ↓ 差し戻し
                                         standby
-人間:          next → doing → done
+人間:          next / later → doing → done
 ```
 
 - 人間はどの状態(inbox / later / next / standby / doing / in_review)からでも直接 `done` にできる。終わっていたことに後から気づいた場合や、エージェントの作業を待たずに片付けた場合に使う。inbox から完了にするときもプロジェクトは必須。

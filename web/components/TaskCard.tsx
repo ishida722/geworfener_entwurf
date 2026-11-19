@@ -14,7 +14,7 @@ export function TaskCard({ task, showProject = true }: { task: TaskWithProject; 
   const side = movesNext(task);
 
   const primary =
-    task.assigneeType === "user" && task.status === "next"
+    task.assigneeType === "user" && (task.status === "next" || task.status === "later")
       ? { label: "着手", to: "doing" as const }
       : task.assigneeType === "user" && task.status === "doing"
         ? { label: "完了", to: "done" as const }
