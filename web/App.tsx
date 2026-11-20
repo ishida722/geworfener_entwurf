@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ERROR_EVENT, useInbox, useInReview } from "./api";
 import { QuickAdd } from "./components/QuickAdd";
 import { TaskDrawerProvider } from "./components/TaskDrawer";
-import { href, useRoute } from "./router";
+import { href, taskIdOf, useRoute } from "./router";
 import { Board } from "./screens/Board";
 import { Home } from "./screens/Home";
 import { Inbox } from "./screens/Inbox";
@@ -11,8 +11,13 @@ import { Projects } from "./screens/Projects";
 import { Review } from "./screens/Review";
 
 export function App() {
-  const route = useRoute();
+  const hashRoute = useRoute();
   usePreventFileNavigation();
+  // #/tasks/:id のときは詳細パネルを開き、背後には直前の画面を出す(直接開いたときは今日の画面)
+  const openTaskId = taskIdOf(hashRoute);
+  const lastScreen = useRef(openTaskId ? "/" : hashRoute);
+  if (!openTaskId) lastScreen.current = hashRoute;
+  const route = lastScreen.current;
   const projectMatch = route.match(/^\/projects\/(.+)$/);
 
   const screen = projectMatch ? (
@@ -30,7 +35,7 @@ export function App() {
   );
 
   return (
-    <TaskDrawerProvider>
+    <TaskDrawerProvider taskId={openTaskId} backgroundRoute={route}>
       {/* ボードは列を横に並べるので画面幅いっぱいに使う */}
       <div className={`mx-auto min-h-dvh px-4 ${route === "/board" ? "max-w-none" : "max-w-2xl"} pt-[max(1rem,env(safe-area-inset-top))] pb-16`}>
         <Header route={route} />

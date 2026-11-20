@@ -21,7 +21,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { nextStatuses } from "../../src/domain/rules";
 import { useBoard, useMoveTask, type TaskStatus, type TaskWithProject } from "../api";
 import { movesNext } from "../components/TaskCard";
@@ -73,6 +73,9 @@ export function Board() {
   // プロジェクト未定の inbox のカードを他の列へ移すとき、プロジェクトを選ぶまで保留する
   const [pending, setPending] = useState<PendingMove | null>(null);
   const drawerOpen = useOpenTaskId() !== null;
+  const scroller = useRef<HTMLDivElement>(null);
+  // 読み込み中は列がまだないので、表示されてから付ける
+  const panning = useDragToScroll(scroller, !isLoading);
   // ドラッグ中の再取得(フォーカス時など)では並びを捨てない
   const dragging = useRef(false);
   useEffect(() => {
@@ -174,7 +177,10 @@ export function Board() {
         setDraft(null);
       }}
     >
-      <div className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-4">
+      <div
+        ref={scroller}
+        className={`-mx-4 flex gap-3 overflow-x-auto px-4 pb-4 ${panning ? "cursor-grabbing select-none" : "snap-x"}`}
+      >
         {COLUMNS.map(({ status, label }) => (
           <Column
             key={status}
@@ -205,6 +211,51 @@ export function Board() {
       )}
     </DndContext>
   );
+}
+
+// マウスで列の背景(カード以外)をつかんで左右にドラッグすると、ボードを横にスクロールする。
+// カードの上で始めたドラッグはカードの移動に使うので対象外。タッチは標準のスワイプでスクロールできるので対象外
+function useDragToScroll(ref: RefObject<HTMLDivElement | null>, enabled: boolean): boolean {
+  const [panning, setPanning] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!enabled || !el) return;
+    let start: { x: number; scrollLeft: number; pointerId: number } | null = null;
+
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      const target = e.target as Element;
+      if (target.closest("[data-board-card], button, a, input, select, textarea, [role='dialog']")) return;
+      // 横にはみ出していなければスクロールしない
+      if (el.scrollWidth <= el.clientWidth) return;
+      e.preventDefault(); // 文字の選択を始めない
+      start = { x: e.clientX, scrollLeft: el.scrollLeft, pointerId: e.pointerId };
+      el.setPointerCapture(e.pointerId);
+      setPanning(true);
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.pointerId) return;
+      el.scrollLeft = start.scrollLeft - (e.clientX - start.x);
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.pointerId) return;
+      start = null;
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      setPanning(false);
+    };
+
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+    el.addEventListener("pointercancel", onUp);
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+      el.removeEventListener("pointercancel", onUp);
+    };
+  }, [ref, enabled]);
+  return panning;
 }
 
 type PendingMove = {
@@ -298,6 +349,7 @@ function SortableCard({ task }: { task: TaskWithProject }) {
       style={{ transform: CSS.Translate.toString(transform), transition }}
       {...attributes}
       {...listeners}
+      data-board-card
       onClick={() => openTask(task.id)}
       onKeyDown={(e) => {
         if (e.key === "Enter") {

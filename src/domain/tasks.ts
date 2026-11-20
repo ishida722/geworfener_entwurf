@@ -3,7 +3,7 @@ import { comment, project, task, taskEvent, type Task, type TaskStatus } from ".
 import { USER_ID, type Actor } from "./actor";
 import { newId, type DomainContext } from "./context";
 import { DomainError, translateConstraintErrors } from "./errors";
-import { bottomPosition, getTaskOrThrow } from "./transitions";
+import { bottomPosition, getTaskOrThrow, transitionTask } from "./transitions";
 
 export type CreateTaskInput = {
   title: string;
@@ -104,6 +104,25 @@ export async function updateTask(
       .returning(),
   );
   return updated!;
+}
+
+// 属性と状態をまとめて変更する(MCP の update_task 用)。属性を先に変え、そのあと状態を遷移させる。
+// inbox のタスクにプロジェクトを付けて next にする、といった整理を 1 回でできる
+export async function editTask(
+  ctx: DomainContext,
+  actor: Actor,
+  taskId: string,
+  input: UpdateTaskInput & { status?: TaskStatus },
+): Promise<Task> {
+  const { status, ...fields } = input;
+  let current = await getTaskOrThrow(ctx, taskId);
+  if (Object.values(fields).some((v) => v !== undefined)) {
+    current = await updateTask(ctx, taskId, fields);
+  }
+  if (status && status !== current.status) {
+    current = await transitionTask(ctx, actor, taskId, status);
+  }
+  return current;
 }
 
 export async function getTaskDetail(ctx: DomainContext, taskId: string) {

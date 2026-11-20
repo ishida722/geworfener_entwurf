@@ -27,6 +27,21 @@ export const transitionSchema = z.object({
   comment: z.string().optional(),
 });
 
+// GET /api/tasks のクエリ。status はカンマ区切り、projectId=none でプロジェクト未定
+export const searchTasksQuerySchema = z.object({
+  status: z
+    .string()
+    .optional()
+    .transform((s) => (s ? s.split(",").filter(Boolean) : undefined))
+    .pipe(z.array(z.enum(TASK_STATUSES)).optional()),
+  projectId: z
+    .string()
+    .optional()
+    .transform((s) => (s === "none" ? null : s)),
+  q: z.string().optional(),
+  limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
 export const moveSchema = z.object({
   to: z.enum(TASK_STATUSES).optional(),
   prevId: z.string().nullish(),

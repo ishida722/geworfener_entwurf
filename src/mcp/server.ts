@@ -4,11 +4,14 @@ import { CfWorkerJsonSchemaValidator } from "@modelcontextprotocol/sdk/validatio
 import { z } from "zod";
 import type { Actor, AgentActor } from "../domain/actor";
 import type { DomainContext } from "../domain/context";
+import { parseTaskRef } from "../domain/taskRef";
 import { getTaskContext, listTaskContexts, readContextFile, type ContextFile } from "../domain/contexts";
 import { DomainError } from "../domain/errors";
-import { addComment, createTask, getTaskDetail } from "../domain/tasks";
+import { listProjects } from "../domain/projects";
+import { addComment, createTask, editTask, getTaskDetail } from "../domain/tasks";
 import { claimNextTask, claimTask, transitionTask } from "../domain/transitions";
-import { nextView, standbyViewFor } from "../domain/views";
+import { nextView, SEARCH_LIMIT_MAX, searchTasks, standbyViewFor } from "../domain/views";
+import { TASK_STATUSES } from "../db/schema";
 
 // MCP のツールは REST と同じドメインモジュールを呼ぶ。actor は認証済みのものだけを使う
 export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
@@ -17,7 +20,10 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
     { jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
   );
 
-  const taskId = z.string().describe("タスクID");
+  // ID の代わりにパーマネント URL(<origin>/#/tasks/<ID>)も受け付け、ID を取り出して扱う
+  const taskId = z.string().min(1).transform(parseTaskRef).describe("タスクID、またはタスクのパーマネント URL(…/#/tasks/<ID>)");
+  const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD 形式で指定してください");
+  const projectId = z.string().describe("プロジェクト ID(list_projects で確認できる)");
 
   server.registerTool(
     "list_standby",
@@ -123,9 +129,12 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
       inputSchema: {
         title: z.string().min(1).describe("一行で分かるタイトル"),
         body: z.string().optional().describe("詳細(任意)。最初のコメントとして保存する"),
+        projectId: projectId.optional(),
+        dueOn: date.optional().describe("締切(YYYY-MM-DD)"),
+        scheduledOn: date.optional().describe("実行予定日(YYYY-MM-DD)"),
       },
     },
-    ({ title, body }) => run(() => createTask(ctx, actor, { title, body })),
+    (input) => run(() => createTask(ctx, actor, input)),
   );
 
   server.registerTool(
@@ -135,6 +144,64 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
       annotations: { readOnlyHint: true },
     },
     () => run(() => nextView(ctx)),
+  );
+
+  server.registerTool(
+    "list_projects",
+    {
+      description: "プロジェクトの一覧(ID・名前・状態・完了条件)。タスクのプロジェクトを ID で指定するときに使う",
+      annotations: { readOnlyHint: true },
+    },
+    () =>
+      run(async () =>
+        (await listProjects(ctx)).map(({ id, name, status, completionCondition, isDefault }) => ({
+          id,
+          name,
+          status,
+          completionCondition,
+          isDefault,
+        })),
+      ),
+  );
+
+  server.registerTool(
+    "update_task",
+    {
+      description:
+        "タスクのタイトル・プロジェクト・締切・実行予定日・状態を変更する。指定した項目だけ変わる。日付は null で消せる。状態は整理(inbox → later / next、later ⇄ next)だけ変更でき、完了・手放す・エージェントに渡す・着手は人間が行う。inbox から出すときはプロジェクトが必要(同時に projectId を指定してよい)",
+      inputSchema: {
+        taskId,
+        title: z.string().min(1).optional(),
+        projectId: projectId.nullable().optional().describe("プロジェクト ID。null で外す(inbox のときのみ)"),
+        dueOn: date.nullable().optional().describe("締切(YYYY-MM-DD)。null で消す"),
+        scheduledOn: date.nullable().optional().describe("実行予定日(YYYY-MM-DD)。null で消す"),
+        status: z.enum(["inbox", "later", "next"]).optional().describe("later / next に整理する"),
+      },
+    },
+    ({ taskId, ...input }) => run(() => editTask(ctx, actor, taskId, input)),
+  );
+
+  server.registerTool(
+    "list_tasks",
+    {
+      description:
+        "状態・プロジェクト・キーワードでタスクを一覧・検索する。inbox や完了を含むすべての状態が対象。新しく更新されたものから返す。タスクを追加する前の重複の確認にも使う",
+      inputSchema: {
+        statuses: z
+          .array(z.enum(TASK_STATUSES))
+          .optional()
+          .describe("絞り込む状態(複数可)。省略時はすべて。inbox / later / next / standby / doing / in_review / done / dropped"),
+        projectId: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("プロジェクト ID で絞り込む。null ならプロジェクト未定のものだけ"),
+        query: z.string().optional().describe("タイトルとコメント本文から探すキーワード(部分一致)"),
+        limit: z.number().int().min(1).max(SEARCH_LIMIT_MAX).optional().describe("最大件数(既定 50)"),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    (input) => run(() => searchTasks(ctx, input)),
   );
 
   return server;

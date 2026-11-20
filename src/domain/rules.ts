@@ -5,14 +5,16 @@ export type Rule = { from: TaskStatus; to: TaskStatus; actors: readonly ActorTyp
 
 const USER_ONLY = ["user"] as const;
 const AGENT_ONLY = ["agent"] as const;
+// 整理(inbox → 後で / 次、後で ⇄ 次)は人間もエージェントもできる。完了・手放す・渡す・着手は人間だけ
+const TRIAGE = ["user", "agent"] as const;
 
 // 許可された遷移の一覧。ここにないものはすべて拒否する
 export const TRANSITIONS: readonly Rule[] = [
-  // 共通
-  { from: "inbox", to: "later", actors: USER_ONLY },
-  { from: "inbox", to: "next", actors: USER_ONLY },
-  { from: "later", to: "next", actors: USER_ONLY },
-  { from: "next", to: "later", actors: USER_ONLY },
+  // 共通(整理)。エージェントも MCP の update_task で整理できる
+  { from: "inbox", to: "later", actors: TRIAGE },
+  { from: "inbox", to: "next", actors: TRIAGE },
+  { from: "later", to: "next", actors: TRIAGE },
+  { from: "next", to: "later", actors: TRIAGE },
   // エージェント
   { from: "next", to: "standby", actors: USER_ONLY }, // エージェントに渡す
   { from: "inbox", to: "standby", actors: USER_ONLY }, // inbox から直接エージェントに渡す

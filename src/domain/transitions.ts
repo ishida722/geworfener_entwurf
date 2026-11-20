@@ -35,7 +35,9 @@ export function planTransition(
   if (!rule.actors.includes(actor.type)) {
     throw new DomainError("forbidden", `${from} → ${to} は ${actor.type} には許可されていません`);
   }
-  if (actor.type === "agent") {
+  // エージェントが作業中のタスク(standby / doing / in_review)は、割り当てられた本人だけが動かせる。
+  // 整理(inbox / later / next の間)は担当に関係なくできる
+  if (actor.type === "agent" && (from === "standby" || from === "doing" || from === "in_review")) {
     assertAssignedTo(current, actor);
   }
   if (from === "standby" && to === "doing") {

@@ -52,12 +52,14 @@ curl -s -X POST $API/tasks/<taskId>/transition -H 'Content-Type: application/jso
 | 画面 | 内容 |
 |---|---|
 | 今日 | 今日の予定、作業中、エージェントからのレビュー待ち、プロジェクト別の次の一手(人間のビュー) |
-| ボード | プロジェクト横断のカンバン(後で / 次 / エージェント待ち / 作業中 / レビュー待ち / 完了(7日))。カードをドラッグして状態の変更と優先順位の並び替えができる |
+| ボード | プロジェクト横断のカンバン(後で / 次 / エージェント待ち / 作業中 / レビュー待ち / 完了(7日))。カードをドラッグして状態の変更と優先順位の並び替えができる。列の背景(カード以外)をドラッグすると横にスクロールする |
 | Inbox | 一件ずつプロジェクトを決めて「次にやる / 後で / 捨てる」 |
 | レビュー | エージェントの作業結果を承認・差し戻し |
 | プロジェクト | 警告、進行中 / いつか / 終わったもの、プロジェクトごとのタスク |
 
 タスクを押すと詳細パネルが開き、状態遷移・日付・コメント・Context・履歴を扱える。どの画面でも上部の入力欄から Inbox に追加できる。
+
+タスクごとにパーマネント URL(`<origin>/#/tasks/<タスクID>`)がある。詳細パネルを開く・切り替える・閉じると URL も変わり、ブラウザの戻る・リロードで同じ状態に戻れる。URL を直接開くと、今日の画面の上に詳細パネルが開く。詳細パネルの「リンクをコピー」で URL をコピーでき、エージェントやメモにそのまま貼れる(クリップボードが使えない環境では URL を選択状態で表示する)。
 色は「次に動くのが誰か」を表す(青: 人間、紫: エージェント。in_review は人間側)。
 
 ## MCP(エージェント向け)
@@ -81,12 +83,17 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | `add_comment` | コメント(担当に関係なく、どのタスクにも書ける) |
 | `submit_for_review` | doing → in_review |
 | `return_task` | doing → standby(続けられないとき。理由は必須) |
-| `add_to_inbox` | inbox に追加。`body` を渡すと最初のコメントとして詳細を残せる |
+| `add_to_inbox` | inbox に追加。`body` を渡すと最初のコメントとして詳細を残せる。`projectId`・`dueOn`・`scheduledOn` も指定できる |
+| `update_task` | タイトル・プロジェクト・締切・実行予定日・状態を変更する。状態は整理(inbox → 後で / 次、後で ⇄ 次)のみ |
+| `list_projects` | プロジェクトの一覧(ID の確認用) |
 | `list_next` | 全プロジェクト横断の next |
+| `list_tasks` | 状態・プロジェクト・キーワード(タイトルとコメント本文)でタスクを一覧・検索する。すべての状態が対象 |
+
+`taskId` を受け取るツールには、ID の代わりにタスクのパーマネント URL(`http://localhost:5173/#/tasks/<ID>` など)を渡してもよい。URL から ID を取り出して扱うので、ホスト部分はどのアドレスでもよい。
 
 ### エージェントに作業を頼む流れ
 
-1. 人間がタスクを「エージェントに渡す」(next → standby)。担当エージェントを指定しなければ、どのエージェントでも取得できる。実行予定日を入れておくと、その日まで取得されない
+1. 人間がタスクを「エージェントに渡す」(next → standby)。画面から渡すときは担当エージェントを指定せず、どのエージェントでも取得できる(エージェントの指定は一旦画面から外している。API の `agentId` では指定できる)。実行予定日を入れておくと、その日まで取得されない
 2. エージェントに「standby のタスクを取得して処理して」と頼む。Claude Code なら、`entwurf` MCP が登録されていればこの一言で動く
 3. エージェントは次の順に作業する
    1. `list_standby` で取得できるタスクを確認し、`claim_task` で取得する(standby → doing)
@@ -109,6 +116,7 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | GET/POST | `/api/projects/:id/notes` | プロジェクトの時系列メモ(新しい順) |
 | PATCH/DELETE | `/api/projects/:id/notes/:noteId` | メモの編集・削除(人間のみ) |
 | POST/GET/PATCH | `/api/tasks[/:id]` | タスク(状態以外の属性) |
+| GET | `/api/tasks?status=inbox,next&projectId=<id\|none>&q=<キーワード>&limit=50` | タスクの一覧・検索(すべての状態が対象) |
 | POST | `/api/tasks/:id/transition` | 状態遷移 `{to, projectId?, agentId?, comment?}` |
 | GET | `/api/views/board` | ボード(active なプロジェクトのタスク、優先順位の順) |
 | POST | `/api/tasks/:id/move` | ボードでの移動 `{to?, prevId?, nextId?}`(列の変更と並び替え) |

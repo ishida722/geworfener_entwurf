@@ -10,7 +10,14 @@ export type TaskWithProject = Task & { projectName: string | null };
 const client = hc<AppType>("/");
 const api = client.api;
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+  }
+}
 
 // 2xx のレスポンスの本文の型だけを取り出す(検証エラーの 400 などを除く)
 type OkBody<R> =
@@ -20,7 +27,7 @@ async function unwrap<R extends ClientResponse<any, any, any>>(req: Promise<R>):
   const res = await req;
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { message?: string } | null;
-    throw new ApiError(body?.message ?? `${res.status} ${res.statusText}`);
+    throw new ApiError(body?.message ?? `${res.status} ${res.statusText}`, res.status);
   }
   return (await res.json()) as OkBody<R>;
 }
@@ -70,6 +77,8 @@ export const useTaskDetail = (id: string) =>
   useQuery({
     queryKey: ["tasks", id],
     queryFn: () => unwrap(api.tasks[":id"].$get({ param: { id } })),
+    // URL で存在しない ID を開いたときは、取り直さずにすぐ「見つかりません」と出す
+    retry: (count, e) => !(e instanceof ApiError && e.status === 404) && count < 3,
   });
 // Context の持ち主。API のパスに合わせて複数形
 export type ContextOwner = "tasks" | "projects";

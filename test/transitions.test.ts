@@ -195,15 +195,27 @@ describe("エージェントとの協働", () => {
     expect((await claimNextTask(tomorrow, agent))?.scheduledOn).toBe("2026-10-21");
   });
 
-  it("エージェントが inbox 以外を直接作ったり、整理したりはできない", async () => {
+  it("エージェントは inbox 以外を直接作れないが、整理(inbox → 次、次 ⇄ 後で)はできる", async () => {
     const p = await makeProject();
     const agent = await makeAgent();
     await expect(
       createTask(makeCtx(), agent, { title: "x", projectId: p.id, status: "next" }),
     ).rejects.toMatchObject({ code: "forbidden" });
-    const t = await createTask(makeCtx(), agent, { title: "x" });
-    await expect(
-      transitionTask(makeCtx(), agent, t.id, "next", { projectId: p.id }),
-    ).rejects.toMatchObject({ code: "forbidden" });
+    // 人間が起票した、担当していないタスクも整理できる。担当は人間のまま
+    const t = await createTask(makeCtx(), USER, { title: "x" });
+    expect(await transitionTask(makeCtx(), agent, t.id, "next", { projectId: p.id })).toMatchObject({
+      status: "next",
+      assigneeType: "user",
+    });
+    expect(await transitionTask(makeCtx(), agent, t.id, "later")).toMatchObject({ status: "later" });
+  });
+
+  it("完了・手放す・渡す・着手は、エージェントにはできない", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await createTask(makeCtx(), USER, { title: "x", projectId: p.id, status: "next" });
+    for (const to of ["done", "dropped", "standby", "doing"] as const) {
+      await expect(transitionTask(makeCtx(), agent, t.id, to)).rejects.toMatchObject({ code: "forbidden" });
+    }
   });
 });

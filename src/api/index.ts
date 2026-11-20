@@ -42,6 +42,7 @@ import {
   nextView,
   projectView,
   standbyViewFor,
+  searchTasks,
   todayView,
 } from "../domain/views";
 import { getWarnings } from "../domain/warnings";
@@ -54,6 +55,7 @@ import {
   moveSchema,
   noteSchema,
   putContextSchema,
+  searchTasksQuerySchema,
   transitionSchema,
   uploadContextFileSchema,
   updateProjectSchema,
@@ -142,6 +144,11 @@ export const api = new Hono<AppEnv>()
   })
 
   // --- タスク ---
+  // 状態・プロジェクト・キーワードで探す(すべての状態が対象)
+  .get("/tasks", zValidator("query", searchTasksQuerySchema), async (c) => {
+    const { status, projectId, q, limit } = c.req.valid("query");
+    return c.json(await searchTasks(c.var.ctx, { statuses: status, projectId, query: q, limit }));
+  })
   .post("/tasks", json(createTaskSchema), async (c) => {
     const input = c.req.valid("json");
     return c.json(await createTask(c.var.ctx, c.var.actor, input), 201);

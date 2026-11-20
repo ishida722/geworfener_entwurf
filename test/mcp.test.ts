@@ -49,9 +49,12 @@ describe("MCP", () => {
       "get_task",
       "list_context",
       "list_next",
+      "list_projects",
       "list_standby",
+      "list_tasks",
       "return_task",
       "submit_for_review",
+      "update_task",
     ]);
   });
 
@@ -135,6 +138,56 @@ describe("MCP", () => {
     expect(detail.comments).toMatchObject([{ body: "再現手順: ...", authorType: "agent", authorId: agent.id }]);
   });
 
+  it("add_to_inbox でプロジェクト・締切・実行予定日を指定できる", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const client = await connect(agent.token);
+    const added = await call(client, "add_to_inbox", {
+      title: "構成設計",
+      projectId: p.id,
+      dueOn: "2026-11-20",
+      scheduledOn: "2026-11-19",
+    });
+    expect(added.json()).toMatchObject({ status: "inbox", projectId: p.id, dueOn: "2026-11-20", scheduledOn: "2026-11-19" });
+  });
+
+  it("list_projects でプロジェクトの ID を確認できる", async () => {
+    const p = await makeProject("ブログ");
+    const agent = await makeAgent();
+    const client = await connect(agent.token);
+    const projects = (await call(client, "list_projects")).json() as { id: string; name: string }[];
+    expect(projects).toContainEqual(expect.objectContaining({ id: p.id, name: "ブログ", status: "active" }));
+  });
+
+  it("update_task でプロジェクトを付けて next に整理し、日付を変えられる", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await createTask(makeCtx(), USER, { title: "未整理" });
+    const client = await connect(agent.token);
+    const updated = await call(client, "update_task", {
+      taskId: t.id,
+      projectId: p.id,
+      dueOn: "2026-11-20",
+      status: "next",
+    });
+    expect(updated.json()).toMatchObject({ status: "next", projectId: p.id, dueOn: "2026-11-20" });
+
+    const cleared = await call(client, "update_task", { taskId: t.id, dueOn: null });
+    expect(cleared.json()).toMatchObject({ status: "next", dueOn: null });
+
+    // 状態は整理の範囲だけ
+    const invalid = await call(client, "update_task", { taskId: t.id, status: "done" });
+    expect(invalid.isError).toBe(true);
+  });
+
+  it("list_tasks で inbox のタスクも探せる", async () => {
+    const agent = await makeAgent();
+    await createTask(makeCtx(), USER, { title: "重複しそうなタスク" });
+    const client = await connect(agent.token);
+    const found = await call(client, "list_tasks", { statuses: ["inbox"], query: "重複" });
+    expect(found.json()).toMatchObject([{ title: "重複しそうなタスク", status: "inbox" }]);
+  });
+
   it("担当していないタスクにもコメントできる", async () => {
     const p = await makeProject();
     const agent = await makeAgent();
@@ -143,5 +196,23 @@ describe("MCP", () => {
     const res = await call(client, "add_comment", { taskId: t.id, body: "補足です" });
     expect(res.isError).toBe(false);
     expect((await getTaskDetail(makeCtx(), t.id)).comments).toMatchObject([{ body: "補足です", authorType: "agent" }]);
+  });
+  it("taskId の代わりにパーマネント URL を受け付ける", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await createTask(makeCtx(), USER, { title: "URL で渡す", projectId: p.id, status: "next" });
+    await transitionTask(makeCtx(), USER, t.id, "standby", { agentId: agent.id });
+    const url = `https://example.ts.net/#/tasks/${t.id}`;
+
+    const client = await connect(agent.token);
+    expect((await call(client, "get_task", { taskId: url })).json()).toMatchObject({ id: t.id });
+    expect((await call(client, "claim_task", { taskId: url })).json()).toMatchObject({ id: t.id, status: "doing" });
+    expect((await call(client, "list_context", { taskId: url })).isError).toBe(false);
+    expect((await call(client, "add_comment", { taskId: url, body: "URL から" })).isError).toBe(false);
+    expect((await call(client, "update_task", { taskId: url, title: "URL で渡した" })).json()).toMatchObject({
+      title: "URL で渡した",
+    });
+    const submitted = await call(client, "submit_for_review", { taskId: `http://localhost:5173/#/tasks/${t.id}` });
+    expect(submitted.json()).toMatchObject({ id: t.id, status: "in_review" });
   });
 });

@@ -1,5 +1,5 @@
-import { and, eq, getTableColumns, inArray, lte, ne, or, type SQL } from "drizzle-orm";
-import { project, task } from "../db/schema";
+import { and, desc, eq, exists, getTableColumns, inArray, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import { comment, project, task, type TaskStatus } from "../db/schema";
 import type { AgentActor } from "./actor";
 import type { DomainContext } from "./context";
 import { fetchableBy, TASK_ORDER } from "./transitions";
@@ -52,3 +52,42 @@ export const inReviewView = (ctx: DomainContext) => tasksWhere(ctx, eq(task.stat
 // 6章 エージェントのフェッチ条件
 export const standbyViewFor = (ctx: DomainContext, agent: AgentActor) =>
   tasksWhere(ctx, fetchableBy(ctx, agent));
+
+export type SearchTasksInput = {
+  // 省略時はすべての状態
+  statuses?: TaskStatus[];
+  // プロジェクト ID。null を渡すとプロジェクト未定のものだけ
+  projectId?: string | null;
+  // タイトルとコメント本文から探すキーワード(部分一致、大文字小文字は区別しない)
+  query?: string;
+  limit?: number;
+};
+
+export const SEARCH_LIMIT_MAX = 200;
+
+// 状態・プロジェクト・キーワードでタスクを探す。新しく更新されたものから返す
+export function searchTasks(ctx: DomainContext, input: SearchTasksInput) {
+  const conditions: SQL[] = [];
+  if (input.statuses?.length) conditions.push(inArray(task.status, input.statuses));
+  if (input.projectId === null) conditions.push(isNull(task.projectId));
+  else if (input.projectId !== undefined) conditions.push(eq(task.projectId, input.projectId));
+  const query = input.query?.trim();
+  if (query) {
+    const pattern = `%${query.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const matches = (column: typeof task.title | typeof comment.body) => sql`${column} LIKE ${pattern} ESCAPE '\\'`;
+    conditions.push(
+      or(
+        matches(task.title),
+        exists(ctx.db.select({ id: comment.id }).from(comment).where(and(eq(comment.taskId, task.id), matches(comment.body)))),
+      )!,
+    );
+  }
+  const limit = Math.min(Math.max(input.limit ?? 50, 1), SEARCH_LIMIT_MAX);
+  return ctx.db
+    .select(withProject)
+    .from(task)
+    .leftJoin(project, eq(task.projectId, project.id))
+    .where(and(...conditions))
+    .orderBy(desc(task.updatedAt))
+    .limit(limit);
+}

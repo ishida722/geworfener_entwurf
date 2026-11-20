@@ -1,9 +1,10 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { nextStatuses } from "../../src/domain/rules";
 import {
   useAddComment,
   useDeleteComment,
   useUpdateComment,
+  ApiError,
   useAgents,
   useTaskDetail,
   useTransition,
@@ -11,6 +12,8 @@ import {
   type TaskStatus,
 } from "../api";
 import { STATUS_LABEL, timeAgo, transitionLabel } from "../labels";
+import { navigate, taskUrl } from "../router";
+import { taskPath } from "../../src/domain/taskRef";
 import { ContextPanel } from "./ContextPanel";
 import { ProjectPicker } from "./ProjectPicker";
 import { Badge, Button, inputClass, Loading } from "./ui";
@@ -21,18 +24,49 @@ export const useOpenTask = () => useContext(OpenTaskContext);
 const OpenTaskIdContext = createContext<string | null>(null);
 export const useOpenTaskId = () => useContext(OpenTaskIdContext);
 
-export function TaskDrawerProvider({ children }: { children: ReactNode }) {
-  const [taskId, setTaskId] = useState<string | null>(null);
+// 開いているタスクは URL(#/tasks/:id)で持つ。開く・切り替える・閉じると URL も変わり、戻る・リロードで同じ状態に戻れる
+export function TaskDrawerProvider({
+  taskId,
+  backgroundRoute,
+  children,
+}: {
+  taskId: string | null;
+  backgroundRoute: string;
+  children: ReactNode;
+}) {
+  // 画面内で開いて履歴を 1 つ積んだか。積んだときは閉じるときに戻る(戻るで再び開かないようにする)
+  const pushed = useRef(false);
+  useEffect(() => {
+    if (!taskId) pushed.current = false;
+  }, [taskId]);
+
+  const open = useCallback(
+    (id: string) => {
+      if (id === taskId) return;
+      // 開いたまま別のタスクに切り替えるときは履歴を増やさない
+      if (!taskId) pushed.current = true;
+      navigate(taskPath(id), { replace: taskId !== null });
+    },
+    [taskId],
+  );
+  const close = useCallback(() => {
+    if (pushed.current) {
+      pushed.current = false;
+      history.back();
+    } else {
+      navigate(backgroundRoute, { replace: true });
+    }
+  }, [backgroundRoute]);
 
   useEffect(() => {
     if (!taskId) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setTaskId(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [taskId]);
+  }, [taskId, close]);
 
   return (
-    <OpenTaskContext.Provider value={setTaskId}>
+    <OpenTaskContext.Provider value={open}>
       <OpenTaskIdContext.Provider value={taskId}>
         {children}
         {taskId && (
@@ -42,10 +76,10 @@ export function TaskDrawerProvider({ children }: { children: ReactNode }) {
               type="button"
               aria-label="閉じる"
               className="pointer-events-auto absolute inset-0 bg-black/25 sm:hidden"
-              onClick={() => setTaskId(null)}
+              onClick={close}
             />
             <aside className="pointer-events-auto relative flex h-full w-full max-w-lg flex-col overflow-y-auto border-l border-line bg-bg shadow-2xl">
-              <TaskDetail key={taskId} id={taskId} onClose={() => setTaskId(null)} />
+              <TaskDetail key={taskId} id={taskId} onClose={close} />
             </aside>
           </div>
         )}
@@ -55,7 +89,7 @@ export function TaskDrawerProvider({ children }: { children: ReactNode }) {
 }
 
 function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
-  const { data: task, isLoading } = useTaskDetail(id);
+  const { data: task, isLoading, error } = useTaskDetail(id);
   const { data: agents = [] } = useAgents();
   const update = useUpdateTask();
   const [title, setTitle] = useState("");
@@ -64,6 +98,19 @@ function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
     if (task) setTitle(task.title);
   }, [task?.title]);
 
+  if (error) {
+    const notFound = error instanceof ApiError && error.status === 404;
+    return (
+      <div className="space-y-4 p-4 sm:p-6">
+        <div className="flex justify-end">
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            閉じる
+          </Button>
+        </div>
+        <p className="text-sm text-muted">{notFound ? "タスクが見つかりません" : error.message}</p>
+      </div>
+    );
+  }
   if (isLoading || !task) return <Loading />;
 
   const agentName = (agentId: string | null) =>
@@ -77,9 +124,12 @@ function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
           <Badge tone={side}>{STATUS_LABEL[task.status]}</Badge>
           {task.assigneeType === "agent" && <Badge tone="agent">{agentName(task.assigneeId)}</Badge>}
         </div>
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          閉じる
-        </Button>
+        <div className="flex items-center gap-1">
+          <CopyLinkButton id={id} />
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            閉じる
+          </Button>
+        </div>
       </div>
 
       <textarea
@@ -143,13 +193,66 @@ function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
+// パーマネント URL をコピーする。クリップボードが使えない環境(HTTP で localhost 以外から開いたときなど)では
+// URL を選択状態で表示して、手でコピーできるようにする
+function CopyLinkButton({ id }: { id: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "manual">("idle");
+  const url = taskUrl(id);
+
+  useEffect(() => {
+    if (state !== "copied") return;
+    const timer = setTimeout(() => setState("idle"), 1500);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  const copy = async () => {
+    try {
+      if (!navigator.clipboard) throw new Error("clipboard unavailable");
+      await navigator.clipboard.writeText(url);
+      setState("copied");
+    } catch {
+      setState("manual");
+    }
+  };
+
+  return (
+    <>
+      <Button variant="ghost" size="sm" onClick={copy}>
+        {state === "copied" ? "コピーしました" : "リンクをコピー"}
+      </Button>
+      {state === "manual" && (
+        <div className="absolute inset-x-4 top-14 z-10 space-y-2 rounded-lg border border-line bg-surface p-3 shadow-lg sm:inset-x-6">
+          <p className="text-xs text-muted">この環境では自動でコピーできません。選択済みの URL をコピーしてください</p>
+          <input
+            readOnly
+            className={inputClass}
+            value={url}
+            autoFocus
+            onFocus={(e) => e.currentTarget.select()}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                // 詳細パネルを閉じずに URL の表示だけ閉じる
+                e.stopPropagation();
+                setState("idle");
+              }
+            }}
+          />
+          <div className="flex justify-end">
+            <Button size="sm" variant="ghost" onClick={() => setState("idle")}>
+              閉じる
+            </Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
 type DetailTask = NonNullable<ReturnType<typeof useTaskDetail>["data"]>;
 
 function Actions({ task }: { task: DetailTask }) {
   const transition = useTransition();
-  const { data: agents = [] } = useAgents();
   const [form, setForm] = useState<null | "standby" | "reject">(null);
-  const [agentId, setAgentId] = useState<string>("");
   const [comment, setComment] = useState("");
 
   const targets = nextStatuses(task.status, "user");
@@ -186,10 +289,8 @@ function Actions({ task }: { task: DetailTask }) {
                 disabled={transition.isPending || needsProject(to)}
                 onClick={() => {
                   if (to === "standby" && task.status === "in_review") setForm("reject");
-                  else if (to === "standby") {
-                    setAgentId(task.assigneeType === "agent" ? (task.assigneeId ?? "") : "");
-                    setForm("standby");
-                  } else go(to);
+                  else if (to === "standby") setForm("standby");
+                  else go(to);
                 }}
               >
                 {transitionLabel(task.status, to)}
@@ -206,14 +307,7 @@ function Actions({ task }: { task: DetailTask }) {
 
       {form === "standby" && (
         <div className="space-y-2 rounded-lg border border-agent/40 bg-agent-soft p-3">
-          <select className={inputClass} value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-            <option value="">どのエージェントでも</option>
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
+          {/* エージェントの指定は運用していないので、渡すときは常に「どのエージェントでも」にする */}
           <textarea
             className={inputClass}
             rows={2}
@@ -229,7 +323,7 @@ function Actions({ task }: { task: DetailTask }) {
               size="sm"
               variant="agent"
               disabled={transition.isPending}
-              onClick={() => go("standby", { agentId: agentId || null, comment: comment || undefined })}
+              onClick={() => go("standby", { agentId: null, comment: comment || undefined })}
             >
               渡す
             </Button>
