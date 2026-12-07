@@ -62,6 +62,8 @@ curl -s -X POST $API/tasks/<taskId>/transition -H 'Content-Type: application/jso
 タスクごとにパーマネント URL(`<origin>/#/tasks/<タスクID>`)がある。詳細パネルを開く・切り替える・閉じると URL も変わり、ブラウザの戻る・リロードで同じ状態に戻れる。URL を直接開くと、今日の画面の上に詳細パネルが開く。詳細パネルの「リンクをコピー」で URL をコピーでき、エージェントやメモにそのまま貼れる(クリップボードが使えない環境では URL を選択状態で表示する)。
 色は「次に動くのが誰か」を表す(青: 人間、紫: エージェント。in_review は人間側)。
 
+PWA としてホーム画面に追加できる(HTTPS で開いたとき。Tailscale の ts.net や Cloudflare Access 経由など)。サービスワーカーはオフライン時の案内ページだけを持ち、画面と API はキャッシュしないので、常に最新のタスクを表示する。アイコンを変えるときは `public/icon.svg` と `public/icon-maskable.svg` を直し、PNG(`icon-192.png` / `icon-512.png` / `icon-maskable-512.png` / `apple-touch-icon.png`)を作り直す。
+
 ## MCP(エージェント向け)
 
 `/mcp` で MCP サーバー(Streamable HTTP、ステートレス)を公開している。認証は REST と同じ Bearer トークン。

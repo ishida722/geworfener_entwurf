@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Entwurf(オフライン)</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #f7f6f3; --ink: #1f1f22; --muted: #6b6a66; --user: #2f5d8a; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #19191b; --ink: #ececea; --muted: #9d9b96; --user: #8db6e0; } }
+      body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--ink);
+        font-family: system-ui, -apple-system, "Hiragino Sans", sans-serif; padding: 16px; box-sizing: border-box; }
+      main { max-width: 22rem; text-align: center; }
+      p { color: var(--muted); font-size: 14px; line-height: 1.6; }
+      button { margin-top: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--user); color: var(--bg); font-size: 14px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1 style="font-size: 18px">サーバーにつながりません</h1>
+      <p>ネットワーク、または Tailscale / Cloudflare Access の接続を確認してください。</p>
+      <button type="button" onclick="location.reload()">再読み込み</button>
+    </main>
+  </body>
+</html>
