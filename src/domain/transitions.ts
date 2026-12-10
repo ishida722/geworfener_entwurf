@@ -30,7 +30,9 @@ export function planTransition(
   const from = current.status;
   const rule = findRule(from, to);
   if (!rule) {
-    throw new DomainError("invalid_transition", `${from} → ${to} は許可されていません`);
+    // claim せずにレビューに出そうとしたとき。原因が分かるように取得の手順を示す
+    const hint = from === "standby" && to === "in_review" ? "。先に claim_task で取得してください(standby → doing)" : "";
+    throw new DomainError("invalid_transition", `${from} → ${to} は許可されていません${hint}`);
   }
   if (!rule.actors.includes(actor.type)) {
     throw new DomainError("forbidden", `${from} → ${to} は ${actor.type} には許可されていません`);
@@ -110,11 +112,17 @@ export async function transitionTask(
   return updated;
 }
 
+export type ClaimOptions = {
+  // 実行予定日を守るか。taskId を指定した取得では予定日前でも取得でき、先頭を取る取得では守る
+  respectSchedule?: boolean;
+};
+
 // エージェントによる取得。条件付き更新で二重取得を防ぐ
 export async function claimTask(
   ctx: DomainContext,
   agent: AgentActor,
   taskId: string,
+  opts: ClaimOptions = {},
 ): Promise<Task> {
   const current = await getTaskOrThrow(ctx, taskId);
   const claimed = await applyTransition(
@@ -124,24 +132,62 @@ export async function claimTask(
     "doing",
     { assigneeType: "agent", assigneeId: agent.id, completedAt: null },
     undefined,
-    fetchableBy(ctx, agent),
+    claimableBy(ctx, agent, opts),
   );
-  if (!claimed) {
-    throw new DomainError(
-      "conflict",
-      "取得できません(取得済み、または取得条件を満たしていません)",
-    );
-  }
+  if (!claimed) throw await claimFailure(ctx, agent, taskId, opts);
   return claimed;
 }
 
-// 6章のフェッチ条件 + 担当エージェントの絞り込み
+// 取得できなかった理由を調べてエラーにする。どの条件に当たったかをエージェントが読めるようにする
+async function claimFailure(
+  ctx: DomainContext,
+  agent: AgentActor,
+  taskId: string,
+  opts: ClaimOptions,
+): Promise<DomainError> {
+  const t = await getTaskOrThrow(ctx, taskId);
+  if (t.status !== "standby") {
+    if (t.status === "doing" && t.assigneeType === "agent") {
+      return new DomainError(
+        "conflict",
+        t.assigneeId === agent.id
+          ? "このタスクはすでに自分が取得しています(doing)"
+          : "このタスクは他のエージェントが取得済みです(doing)",
+      );
+    }
+    return new DomainError("conflict", `standby ではないため取得できません(現在の状態: ${t.status})`);
+  }
+  if (t.assigneeType !== "agent" || (t.assigneeId !== null && t.assigneeId !== agent.id)) {
+    return new DomainError("forbidden", "このタスクは他のエージェントに割り当てられています");
+  }
+  if (opts.respectSchedule && t.scheduledOn !== null && t.scheduledOn > ctx.today) {
+    return new DomainError(
+      "conflict",
+      `実行予定日(${t.scheduledOn})より前のため取得できません。taskId を指定して claim すると取得できます`,
+    );
+  }
+  const p = t.projectId ? await ctx.db.query.project.findFirst({ where: eq(project.id, t.projectId) }) : undefined;
+  if (p?.status !== "active") {
+    return new DomainError(
+      "conflict",
+      `プロジェクトが進行中(active)ではないため取得できません(現在: ${p?.status ?? "未設定"})`,
+    );
+  }
+  // 条件はすべて満たしているので、取得の直前に他の操作と競合した
+  return new DomainError("conflict", "タスクの状態が他の操作で変更されました。再取得してください");
+}
+
+// list_standby と taskId 省略の取得に使う条件(6章のフェッチ条件 + 担当エージェントの絞り込み)
 export function fetchableBy(ctx: DomainContext, agent: AgentActor): SQL {
+  return claimableBy(ctx, agent, { respectSchedule: true });
+}
+
+function claimableBy(ctx: DomainContext, agent: AgentActor, opts: ClaimOptions): SQL {
   return and(
     eq(task.status, "standby"),
     eq(task.assigneeType, "agent"),
     or(isNull(task.assigneeId), eq(task.assigneeId, agent.id)),
-    or(isNull(task.scheduledOn), lte(task.scheduledOn, ctx.today)),
+    opts.respectSchedule ? or(isNull(task.scheduledOn), lte(task.scheduledOn, ctx.today)) : undefined,
     inArray(
       task.projectId,
       ctx.db.select({ id: project.id }).from(project).where(eq(project.status, "active")),
@@ -203,9 +249,10 @@ export async function claimNextTask(
     .orderBy(...TASK_ORDER);
   for (const { id } of candidates) {
     try {
-      return await claimTask(ctx, agent, id);
+      return await claimTask(ctx, agent, id, { respectSchedule: true });
     } catch (e) {
-      if (!(e instanceof DomainError && e.code === "conflict")) throw e;
+      // 候補を選んだあとに他の操作で取得条件を外れたものは飛ばす
+      if (!(e instanceof DomainError && (e.code === "conflict" || e.code === "forbidden"))) throw e;
     }
   }
   return undefined;

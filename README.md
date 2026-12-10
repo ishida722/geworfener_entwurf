@@ -79,7 +79,7 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | ツール | 内容 |
 |---|---|
 | `list_standby` | 自分が取得できる standby のタスク |
-| `claim_task` | standby → doing。taskId を省略すると先頭を取る |
+| `claim_task` | standby → doing。taskId を省略すると先頭を取る(実行予定日が今日以前のもの)。taskId を指定すれば実行予定日より前でも取得できる。取得できないときはエラーに理由(他のエージェントが取得済み、プロジェクトが進行中でない など)が書かれる |
 | `get_task` | 詳細・コメント・履歴 |
 | `list_context` / `get_context` | Context の一覧(key と description)と値。file はテキスト・画像・その他(blob)として中身を返す |
 | `add_comment` | コメント(担当に関係なく、どのタスクにも書ける) |
@@ -97,7 +97,7 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 
 ### エージェントに作業を頼む流れ
 
-1. 人間がタスクを「エージェントに渡す」(next → standby)。画面から渡すときは担当エージェントを指定せず、どのエージェントでも取得できる(エージェントの指定は一旦画面から外している。API の `agentId` では指定できる)。実行予定日を入れておくと、その日まで取得されない
+1. 人間がタスクを「エージェントに渡す」(next → standby)。画面から渡すときは担当エージェントを指定せず、どのエージェントでも取得できる(エージェントの指定は一旦画面から外している。API の `agentId` では指定できる)。実行予定日を入れておくと、その日まで `list_standby` と taskId を省略した `claim_task` の対象にならない(taskId を指定すれば取得できる)
 2. エージェントに「standby のタスクを取得して処理して」と頼む。Claude Code なら、`entwurf` MCP が登録されていればこの一言で動く
 3. エージェントは次の順に作業する
    1. `list_standby` で取得できるタスクを確認し、`claim_task` で取得する(standby → doing)

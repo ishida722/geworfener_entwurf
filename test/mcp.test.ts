@@ -107,10 +107,24 @@ describe("MCP", () => {
     const client = await connect(a2.token);
     const res = await call(client, "claim_task", { taskId: t.id });
     expect(res.isError).toBe(true);
-    expect(res.text).toMatch(/^conflict:/);
+    expect(res.text).toMatch(/^forbidden: このタスクは他のエージェントに割り当てられています/);
 
     const empty = await call(client, "claim_task");
     expect(empty.json()).toEqual({ message: "取得できるタスクはありません" });
+  });
+
+  it("担当未指定で実行予定日が先のタスクも、taskId を指定して claim からレビューまで通る", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await createTask(makeCtx(), USER, { title: "x", projectId: p.id, status: "next", scheduledOn: "2099-01-01" });
+    await transitionTask(makeCtx(), USER, t.id, "standby");
+
+    const client = await connect(agent.token);
+    expect((await call(client, "list_standby")).json()).toEqual([]);
+    const claimed = await call(client, "claim_task", { taskId: t.id });
+    expect(claimed.json()).toMatchObject({ status: "doing", assigneeId: agent.id });
+    const submitted = await call(client, "submit_for_review", { taskId: t.id, comment: "確認しました" });
+    expect(submitted.json()).toMatchObject({ status: "in_review" });
   });
 
   it("失敗したら理由を書いて standby に戻せる", async () => {

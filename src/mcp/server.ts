@@ -42,7 +42,7 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
     "claim_task",
     {
       description:
-        "standby のタスクを取得して doing にする。taskId を省略すると取得できる先頭のタスクを取る。取得したら get_task でコメント(差し戻し理由など)を確認すること",
+        "standby のタスクを取得して doing にする。taskId を省略すると取得できる先頭のタスクを取る(実行予定日が今日以前のもの)。taskId を指定すれば実行予定日より前でも取得できる。取得できないときはエラーに理由が書かれる。取得したら get_task でコメント(差し戻し理由など)を確認すること",
       inputSchema: { taskId: taskId.optional() },
     },
     ({ taskId }) =>
