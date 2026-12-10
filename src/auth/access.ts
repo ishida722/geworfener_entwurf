@@ -77,3 +77,13 @@ export async function verifyAccessJwt(token: string, config: AccessConfig): Prom
   });
   return payload;
 }
+
+// JWT から利用者を表す文字列を取り出す。人間のログイン(Managed OAuth を含む)は email、
+// service token は common_name(Client ID)を持つ。どちらもなければ sub
+export function accessSubject(payload: JWTPayload): string | undefined {
+  for (const key of ["email", "common_name", "sub"] as const) {
+    const v = payload[key];
+    if (typeof v === "string" && v !== "") return v;
+  }
+  return undefined;
+}

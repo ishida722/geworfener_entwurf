@@ -2,7 +2,7 @@
 
 仕様は [task-management-spec.md](task-management-spec.md)、実装方針は [task-management-architecture.md](task-management-architecture.md) を参照。
 
-現在は Phase 1(DB・ドメイン)、REST API、フロントエンド(React SPA)、エージェント向け MCP まで実装済み。Claude コネクタ用の OAuth は未実装。
+現在は Phase 1(DB・ドメイン)、REST API、フロントエンド(React SPA)、エージェント向け MCP まで実装済み。MCP の OAuth は Cloudflare Access の Managed OAuth に任せる(下記「Managed OAuth で接続する」)。
 
 ## ローカルで動かす
 
@@ -66,7 +66,7 @@ PWA としてホーム画面に追加できる(HTTPS で開いたとき。Tailsc
 
 ## MCP(エージェント向け)
 
-`/mcp` で MCP サーバー(Streamable HTTP、ステートレス)を公開している。認証は REST と同じ Bearer トークン。
+`/mcp` で MCP サーバー(Streamable HTTP、ステートレス)を公開している。認証は REST と同じ Bearer トークンか、Cloudflare Access の Managed OAuth。
 
 ```sh
 # エージェントを登録してトークンを発行(token はこのときだけ返る)
@@ -75,6 +75,27 @@ curl -s -X POST http://localhost:5173/api/agents -H 'Content-Type: application/j
 # Claude Code に登録
 claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Authorization: Bearer <token>"
 ```
+
+### Managed OAuth で接続する(Cloudflare Access 経由)
+
+Cloudflare Access の Managed OAuth を有効にすると、トークンを発行してヘッダーに書かなくても、MCP クライアントがブラウザでのログイン(OAuth)で接続できる。
+
+- Access の OAuth を通ったリクエストは、オリジンにはブラウザのログインと同じく `Cf-Access-Jwt-Assertion` 付きで届く。`/mcp` ではこれをエージェントとして扱い、利用者(JWT の email。service token は common_name)ごとに初回の接続でエージェントを自動登録する(名前は `<email> (Access)`。`GET /api/agents` で確認できる)
+- `/api` と画面では、同じ JWT を今までどおり人間として扱う
+- Managed OAuth のアクセストークンが `Authorization: Bearer` のまま届いても、登録済みのトークンでなければ無視して JWT で認証する(`/mcp` のみ)。登録済みの Bearer トークンは今までどおり使え、JWT より優先する
+
+設定と確認の手順(Cloudflare の管理画面での作業を含む):
+
+1. デプロイ前に本番 D1 にマイグレーションを適用する(`wrangler d1 migrations apply DB --remote`)
+2. Zero Trust の Access controls > Applications で entwurf のアプリを編集し、Advanced settings で Managed OAuth を有効にする。Claude Code はローカルのコールバックを使うので「Allow localhost clients」を有効にする(claude.ai のコネクタから使う場合は、そのコールバック URL を Allowed redirect URIs に追加する)
+3. `/mcp` が、自分の ID(メールアドレスなど)を許可する Allow ポリシーの対象になっていることを確認する。Service Auth だけのポリシーや Bypass では OAuth のログインができない
+4. Claude Code にヘッダーなしで登録し、`/mcp` から認証する。ブラウザでログインしたあと、`list_standby` が呼べれば接続できている
+
+```sh
+claude mcp add --transport http entwurf https://<entwurf のドメイン>/mcp
+```
+
+同じ利用者でログインした MCP クライアント(Claude Code と claude.ai など)は、同じエージェントとして扱われる。
 
 | ツール | 内容 |
 |---|---|

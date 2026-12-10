@@ -63,7 +63,10 @@ export const project = sqliteTable(
 export const agent = sqliteTable("agent", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
+  // Access 経由(Managed OAuth)で自動登録したエージェントは、使われないランダムな値のハッシュを持つ
   tokenHash: text("token_hash").notNull().unique(),
+  // Cloudflare Access の利用者(JWT の email、なければ common_name / sub)。Bearer トークンで登録したものは NULL
+  accessSubject: text("access_subject").unique(),
   createdAt: text("created_at").notNull(),
 });
 

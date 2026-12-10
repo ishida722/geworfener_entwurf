@@ -17,7 +17,30 @@ export async function createAgent(ctx: DomainContext, name: string) {
 }
 
 export const listAgents = (ctx: DomainContext) =>
-  ctx.db.select({ id: agent.id, name: agent.name, createdAt: agent.createdAt }).from(agent);
+  ctx.db
+    .select({ id: agent.id, name: agent.name, accessSubject: agent.accessSubject, createdAt: agent.createdAt })
+    .from(agent);
+
+// Cloudflare Access(Managed OAuth)を通った MCP クライアントのエージェント。利用者ごとに初回に自動登録する。
+// トークンは発行しない(Access が認証するので Bearer は使わない)
+export async function findOrCreateAccessAgent(ctx: DomainContext, subject: string): Promise<AgentActor> {
+  const find = () => ctx.db.query.agent.findFirst({ where: eq(agent.accessSubject, subject) });
+  const found = await find();
+  if (found) return { type: "agent", id: found.id };
+  // 同時に初回接続しても 1 件にする
+  await ctx.db
+    .insert(agent)
+    .values({
+      id: newId(),
+      name: `${subject} (Access)`,
+      tokenHash: await sha256Hex(randomToken()),
+      accessSubject: subject,
+      createdAt: ctx.now.toISOString(),
+    })
+    .onConflictDoNothing({ target: agent.accessSubject });
+  const created = await find();
+  return { type: "agent", id: created!.id };
+}
 
 export async function authenticateAgent(
   ctx: DomainContext,
