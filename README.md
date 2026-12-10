@@ -88,6 +88,8 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | `add_to_inbox` | inbox に追加。`body` を渡すと最初のコメントとして詳細を残せる。`projectId`・`dueOn`・`scheduledOn` も指定できる |
 | `update_task` | タイトル・プロジェクト・締切・実行予定日・状態を変更する。状態は整理(inbox → 後で / 次、後で ⇄ 次)のみ |
 | `list_projects` | プロジェクトの一覧(ID の確認用) |
+| `create_project` | プロジェクトを作成する。名前・完了条件は必須、説明・状態(進行中 / いつか)は任意 |
+| `update_project` | プロジェクトの名前・完了条件・説明・状態(進行中 / いつか)を変更する。完了・手放すは人間が行い、完了・手放したプロジェクトは変更できない |
 | `list_next` | 全プロジェクト横断の next |
 | `list_tasks` | 状態・プロジェクト・キーワード(タイトルとコメント本文)でタスクを一覧・検索する。すべての状態が対象 |
 
