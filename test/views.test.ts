@@ -4,7 +4,7 @@ import { getTaskContext, listTaskContexts, putContext } from "../src/domain/cont
 import { updateProject } from "../src/domain/projects";
 import { createTask } from "../src/domain/tasks";
 import { claimTask, transitionTask } from "../src/domain/transitions";
-import { humanView, nextView, todayView } from "../src/domain/views";
+import { humanView, inboxView, nextView, todayView } from "../src/domain/views";
 import { getWarnings } from "../src/domain/warnings";
 import { makeAgent, makeCtx, makeProject } from "./helpers";
 
@@ -32,6 +32,17 @@ describe("ビュー", () => {
     await claimTask(makeCtx(), agent, t.id);
     await transitionTask(makeCtx(), agent, t.id, "in_review");
     expect((await humanView(makeCtx())).map((x) => x.title).sort()).toEqual(["agent", "mine"]);
+  });
+
+  it("inbox ビューは inbox のまま紐付けたプロジェクトを返す(画面の選択の初期値に使う)", async () => {
+    const p = await makeProject();
+    await createTask(makeCtx(), USER, { title: "linked", projectId: p.id });
+    await createTask(makeCtx(), USER, { title: "unlinked" });
+    const rows = await inboxView(makeCtx());
+    expect(rows.map((t) => [t.title, t.projectId, t.projectName])).toEqual([
+      ["linked", p.id, "P1"],
+      ["unlinked", null, null],
+    ]);
   });
 
   it("今日のビューは過ぎた実行日を含み、未来は含まない", async () => {
