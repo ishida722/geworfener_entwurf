@@ -70,6 +70,13 @@ export function ProjectDetail({ id }: { id: string }) {
       {stalled && (
         <p className="rounded-lg bg-warn-soft px-4 py-3 text-sm text-warn">
           次の一手(next)がありません。思いつかないなら、完了条件が曖昧か、意味を失っているのかもしれません。
+          しばらく動かさないなら一時停止にできます。
+        </p>
+      )}
+
+      {project.status === "paused" && (
+        <p className="rounded-lg bg-sunken px-4 py-3 text-sm text-muted">
+          一時停止中です。次の一手(次・エージェント待ち・作業中)のタスクができると、進行中に戻ります。
         </p>
       )}
 

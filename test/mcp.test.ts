@@ -208,6 +208,7 @@ describe("MCP", () => {
     });
     expect(updated.json()).toMatchObject({ id: p.id, name: "新名", completionCondition: "新しい条件", status: "someday" });
 
+    expect((await call(client, "update_project", { projectId: p.id, status: "paused" })).json()).toMatchObject({ status: "paused" });
     expect((await call(client, "update_project", { projectId: p.id, status: "dropped" })).isError).toBe(true);
     // 既定プロジェクトの状態は変えられない
     const def = await call(client, "update_project", { projectId: "default", status: "someday" });

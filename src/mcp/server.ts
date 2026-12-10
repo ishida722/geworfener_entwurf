@@ -13,7 +13,7 @@ import { claimNextTask, claimTask, transitionTask } from "../domain/transitions"
 import { nextView, SEARCH_LIMIT_MAX, searchTasks, standbyViewFor } from "../domain/views";
 import { TASK_STATUSES, type ProjectStatus } from "../db/schema";
 
-const AGENT_PROJECT_STATUSES = ["active", "someday"] as const;
+const AGENT_PROJECT_STATUSES = ["active", "paused", "someday"] as const;
 const CLOSED_PROJECT_STATUSES: readonly ProjectStatus[] = ["done", "dropped"];
 
 // MCP のツールは REST と同じドメインモジュールを呼ぶ。actor は認証済みのものだけを使う
@@ -170,7 +170,7 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
   // 完了(done)・手放す(dropped)は人間が判断するので、エージェントが選べる状態は進行中といつかに限る
   const agentProjectStatus = z
     .enum(AGENT_PROJECT_STATUSES)
-    .describe("状態。active(進行中)/ someday(いつか)。完了・手放すは人間が行う");
+    .describe("状態。active(進行中)/ paused(一時停止。次の一手のタスクがないときだけ。次の一手ができると進行中に戻る)/ someday(いつか)。完了・手放すは人間が行う");
   const projectFields = {
     name: z.string().trim().min(1).describe("プロジェクト名"),
     completionCondition: z.string().trim().min(1).describe("完了条件(何が満たされたら終わりか)"),
@@ -191,7 +191,7 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
     "update_project",
     {
       description:
-        "プロジェクトの名前・完了条件・説明・状態を変更する。指定した項目だけ変わる。状態は active(進行中)/ someday(いつか)だけ変更でき、完了・手放すは人間が行う",
+        "プロジェクトの名前・完了条件・説明・状態を変更する。指定した項目だけ変わる。状態は active(進行中)/ paused(一時停止)/ someday(いつか)だけ変更でき、完了・手放すは人間が行う",
       inputSchema: {
         projectId: z.string().min(1).describe("プロジェクト ID(list_projects で確認できる)"),
         name: projectFields.name.optional(),

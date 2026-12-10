@@ -26,6 +26,12 @@ export function Projects() {
 
       <NewProject />
 
+      {byStatus("paused").length > 0 && (
+        <Section title="一時停止中" count={byStatus("paused").length}>
+          <ProjectList projects={byStatus("paused")} />
+        </Section>
+      )}
+
       {byStatus("someday").length > 0 && (
         <Section title="いつか" count={byStatus("someday").length}>
           <ProjectList projects={byStatus("someday")} />

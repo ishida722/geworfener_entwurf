@@ -3,6 +3,7 @@ import { project, task, type Task, type TaskStatus } from "../db/schema";
 import { USER_ID, type Actor, type AgentActor } from "./actor";
 import { newId, type DomainContext } from "./context";
 import { DomainError, translateConstraintErrors } from "./errors";
+import { resumeProjectOf } from "./projects";
 import { findRule } from "./rules";
 
 export { findRule, TRANSITIONS } from "./rules";
@@ -232,6 +233,10 @@ async function applyTransition(
         .bind(newId(), current.id, actor.type, actor.id, comment, now),
     );
   }
+  // 次の一手になったら、一時停止中のプロジェクトを進行中に戻す。遷移しなかったときはタスクの状態が
+  // 変わらないので、ここでは何も起きない(一時停止中のプロジェクトに次の一手は残っていない)
+  const resume = resumeProjectOf(ctx, current.id).toSQL();
+  statements.push(d1.prepare(resume.sql).bind(...resume.params));
   const [result] = await translateConstraintErrors(() => d1.batch(statements));
   if (result?.meta.changes !== 1) return undefined;
   return getTaskOrThrow(ctx, current.id);

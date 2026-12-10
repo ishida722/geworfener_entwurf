@@ -9,7 +9,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
-export const PROJECT_STATUSES = ["active", "someday", "done", "dropped"] as const;
+export const PROJECT_STATUSES = ["active", "paused", "someday", "done", "dropped"] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
 export const TASK_STATUSES = [
