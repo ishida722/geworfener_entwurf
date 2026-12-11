@@ -3,6 +3,7 @@ import { comment, project, task, taskEvent, type Task, type TaskStatus } from ".
 import { USER_ID, type Actor } from "./actor";
 import { newId, type DomainContext } from "./context";
 import { DomainError, translateConstraintErrors } from "./errors";
+import { resumeProjectOf } from "./projects";
 import { bottomPosition, getTaskOrThrow, transitionTask } from "./transitions";
 
 export type CreateTaskInput = {
@@ -72,6 +73,7 @@ export async function createTask(
             }),
           ]
         : []),
+      resumeProjectOf(ctx, row.id),
     ]),
   );
   return row;
@@ -96,12 +98,16 @@ export async function updateTask(
   }
   if (input.projectId) await assertProjectExists(ctx, input.projectId);
 
-  const [updated] = await translateConstraintErrors(() =>
-    ctx.db
-      .update(task)
-      .set({ ...input, updatedAt: ctx.now.toISOString() })
-      .where(eq(task.id, taskId))
-      .returning(),
+  // 次の一手を一時停止中のプロジェクトに移したときも、プロジェクトを進行中に戻す
+  const [[updated]] = await translateConstraintErrors(() =>
+    ctx.db.batch([
+      ctx.db
+        .update(task)
+        .set({ ...input, updatedAt: ctx.now.toISOString() })
+        .where(eq(task.id, taskId))
+        .returning(),
+      resumeProjectOf(ctx, taskId),
+    ]),
   );
   return updated!;
 }

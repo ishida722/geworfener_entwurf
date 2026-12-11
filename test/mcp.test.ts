@@ -6,6 +6,7 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { USER } from "../src/domain/actor";
 import { putContext } from "../src/domain/contexts";
+import { updateProject } from "../src/domain/projects";
 import { createTask, getTaskDetail } from "../src/domain/tasks";
 import { transitionTask } from "../src/domain/transitions";
 import app from "../src/index";
@@ -45,6 +46,7 @@ describe("MCP", () => {
       "add_comment",
       "add_to_inbox",
       "claim_task",
+      "create_project",
       "get_context",
       "get_task",
       "list_context",
@@ -54,6 +56,7 @@ describe("MCP", () => {
       "list_tasks",
       "return_task",
       "submit_for_review",
+      "update_project",
       "update_task",
     ]);
   });
@@ -104,10 +107,24 @@ describe("MCP", () => {
     const client = await connect(a2.token);
     const res = await call(client, "claim_task", { taskId: t.id });
     expect(res.isError).toBe(true);
-    expect(res.text).toMatch(/^conflict:/);
+    expect(res.text).toMatch(/^forbidden: このタスクは他のエージェントに割り当てられています/);
 
     const empty = await call(client, "claim_task");
     expect(empty.json()).toEqual({ message: "取得できるタスクはありません" });
+  });
+
+  it("担当未指定で実行予定日が先のタスクも、taskId を指定して claim からレビューまで通る", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await createTask(makeCtx(), USER, { title: "x", projectId: p.id, status: "next", scheduledOn: "2099-01-01" });
+    await transitionTask(makeCtx(), USER, t.id, "standby");
+
+    const client = await connect(agent.token);
+    expect((await call(client, "list_standby")).json()).toEqual([]);
+    const claimed = await call(client, "claim_task", { taskId: t.id });
+    expect(claimed.json()).toMatchObject({ status: "doing", assigneeId: agent.id });
+    const submitted = await call(client, "submit_for_review", { taskId: t.id, comment: "確認しました" });
+    expect(submitted.json()).toMatchObject({ status: "in_review" });
   });
 
   it("失敗したら理由を書いて standby に戻せる", async () => {
@@ -157,6 +174,50 @@ describe("MCP", () => {
     const client = await connect(agent.token);
     const projects = (await call(client, "list_projects")).json() as { id: string; name: string }[];
     expect(projects).toContainEqual(expect.objectContaining({ id: p.id, name: "ブログ", status: "active" }));
+  });
+
+  it("create_project でプロジェクトを作り、そのまま起票に使える", async () => {
+    const agent = await makeAgent();
+    const client = await connect(agent.token);
+    const created = await call(client, "create_project", {
+      name: "方法の習得",
+      completionCondition: "手順を一人で再現できる",
+      description: "背景メモ",
+    });
+    expect(created.isError).toBe(false);
+    const p = created.json() as { id: string };
+    expect(p).toMatchObject({ name: "方法の習得", completionCondition: "手順を一人で再現できる", description: "背景メモ", status: "active" });
+
+    const added = await call(client, "add_to_inbox", { title: "最初の一歩", projectId: p.id });
+    expect(added.json()).toMatchObject({ projectId: p.id });
+
+    // 完了条件は必須。done はエージェントには選べない
+    expect((await call(client, "create_project", { name: "x", completionCondition: " " })).isError).toBe(true);
+    expect((await call(client, "create_project", { name: "x", completionCondition: "y", status: "done" })).isError).toBe(true);
+  });
+
+  it("update_project で名前・完了条件・状態(active / someday)を変えられる", async () => {
+    const p = await makeProject("旧名");
+    const agent = await makeAgent();
+    const client = await connect(agent.token);
+    const updated = await call(client, "update_project", {
+      projectId: p.id,
+      name: "新名",
+      completionCondition: "新しい条件",
+      status: "someday",
+    });
+    expect(updated.json()).toMatchObject({ id: p.id, name: "新名", completionCondition: "新しい条件", status: "someday" });
+
+    expect((await call(client, "update_project", { projectId: p.id, status: "paused" })).json()).toMatchObject({ status: "paused" });
+    expect((await call(client, "update_project", { projectId: p.id, status: "dropped" })).isError).toBe(true);
+    // 既定プロジェクトの状態は変えられない
+    const def = await call(client, "update_project", { projectId: "default", status: "someday" });
+    expect(def.isError).toBe(true);
+    expect(def.text).toContain("既定プロジェクト");
+    // 人間が完了にしたプロジェクトは触れない
+    await updateProject(makeCtx(), p.id, { status: "done" });
+    const closed = await call(client, "update_project", { projectId: p.id, name: "x" });
+    expect(closed.text).toContain("forbidden");
   });
 
   it("update_task でプロジェクトを付けて next に整理し、日付を変えられる", async () => {

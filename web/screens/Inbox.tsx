@@ -15,7 +15,8 @@ export function Inbox() {
       ) : (
         <div className="space-y-2">
           {data.map((t) => (
-            <InboxItem key={t.id} task={t} />
+            // 紐付けが外から変わったときは選択をやり直す
+            <InboxItem key={`${t.id}:${t.projectId ?? ""}`} task={t} />
           ))}
         </div>
       )}
@@ -24,7 +25,8 @@ export function Inbox() {
 }
 
 function InboxItem({ task }: { task: TaskWithProject }) {
-  const [projectId, setProjectId] = useState<string | null>(null);
+  // inbox のままプロジェクトだけ紐付けたタスク(MCP の update_task など)は、その選択を初期値にする
+  const [projectId, setProjectId] = useState<string | null>(task.projectId);
   const transition = useTransition();
   const openTask = useOpenTask();
   const move = (to: "next" | "later" | "done" | "standby") => projectId && transition.mutate({ id: task.id, to, projectId });

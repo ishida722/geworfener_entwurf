@@ -178,7 +178,59 @@ describe("エージェントとの協働", () => {
     const a1 = await makeAgent("a1");
     const a2 = await makeAgent("a2");
     const t = await standbyTask(p.id, a1.id);
-    await expect(claimTask(makeCtx(), a2, t.id)).rejects.toMatchObject({ code: "conflict" });
+    await expect(claimTask(makeCtx(), a2, t.id)).rejects.toMatchObject({
+      code: "forbidden",
+      message: expect.stringContaining("他のエージェントに割り当てられています"),
+    });
+  });
+
+  it("taskId を指定すれば、担当未指定のタスクを実行予定日前でも取得してレビューに出せる", async () => {
+    // 2026-12-08 の事象: 実行予定日が翌日のカードを claim して conflict になり、submit_for_review も通らなかった
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await standbyTask(p.id, null, "2026-10-21");
+    expect(await claimNextTask(makeCtx(), agent)).toBeUndefined();
+    expect(await claimTask(makeCtx(), agent, t.id)).toMatchObject({ status: "doing", assigneeId: agent.id });
+    expect(await transitionTask(makeCtx(), agent, t.id, "in_review", { comment: "済" })).toMatchObject({
+      status: "in_review",
+    });
+  });
+
+  it("取得できない理由をエラーで示す", async () => {
+    const p = await makeProject();
+    const someday = await makeProject("S", "someday");
+    const a1 = await makeAgent("a1");
+    const a2 = await makeAgent("a2");
+
+    const inSomeday = await standbyTask(someday.id, null);
+    await expect(claimTask(makeCtx(), a1, inSomeday.id)).rejects.toMatchObject({
+      code: "conflict",
+      message: expect.stringContaining("プロジェクトが進行中(active)ではない"),
+    });
+
+    const taken = await standbyTask(p.id, null);
+    await claimTask(makeCtx(), a1, taken.id);
+    await expect(claimTask(makeCtx(), a2, taken.id)).rejects.toMatchObject({
+      message: expect.stringContaining("他のエージェントが取得済み"),
+    });
+    await expect(claimTask(makeCtx(), a1, taken.id)).rejects.toMatchObject({
+      message: expect.stringContaining("すでに自分が取得しています"),
+    });
+
+    const notHanded = await createTask(makeCtx(), USER, { title: "x", projectId: p.id, status: "next" });
+    await expect(claimTask(makeCtx(), a1, notHanded.id)).rejects.toMatchObject({
+      message: expect.stringContaining("現在の状態: next"),
+    });
+  });
+
+  it("claim せずにレビューに出そうとすると、先に取得するよう案内する", async () => {
+    const p = await makeProject();
+    const agent = await makeAgent();
+    const t = await standbyTask(p.id, null);
+    await expect(transitionTask(makeCtx(), agent, t.id, "in_review")).rejects.toMatchObject({
+      code: "invalid_transition",
+      message: expect.stringContaining("先に claim_task で取得してください"),
+    });
   });
 
   it("someday のプロジェクト・実行予定日前のタスクは取得できない", async () => {

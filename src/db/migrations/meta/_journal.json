@@ -36,6 +36,20 @@
       "when": 1794906563747,
       "tag": "0004_comment_updated_at",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796892008836,
+      "tag": "0005_project_paused",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796892164840,
+      "tag": "0006_agent_access_subject",
+      "breakpoints": true
     }
   ]
 }

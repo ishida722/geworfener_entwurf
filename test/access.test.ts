@@ -3,7 +3,11 @@ import { base64url, decodeJwt, exportJWK, generateKeyPair, type JWK, SignJWT } f
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "../src/index";
 import { ACCESS_JWT_HEADER, DEFAULT_ACCESS_AUD, DEFAULT_ACCESS_TEAM_DOMAIN, setJwksFetcher } from "../src/auth/access";
-import { makeAgent } from "./helpers";
+import { USER } from "../src/domain/actor";
+import { listAgents } from "../src/domain/agents";
+import { createTask } from "../src/domain/tasks";
+import { transitionTask } from "../src/domain/transitions";
+import { makeAgent, makeCtx, makeProject } from "./helpers";
 
 const ISS = `https://${DEFAULT_ACCESS_TEAM_DOMAIN}`;
 const CERTS_URL = `${ISS}/cdn-cgi/access/certs`;
@@ -140,5 +144,92 @@ describe("Cloudflare Access の JWT 認証", () => {
     expect((await get(USER_ONLY, {}, { ...env, DEV_USER_AUTH: "true" })).status).toBe(200);
     expect((await get(USER_ONLY, {}, prodEnv)).status).toBe(401);
     expect(fetchedUrls).toEqual([]);
+  });
+});
+
+// Managed OAuth: Access の OAuth を通った MCP クライアントのリクエストは、オリジンには
+// ブラウザのログインと同じく Cf-Access-Jwt-Assertion 付きで届く。MCP ではエージェントとして扱う
+describe("MCP の Access 認証(Managed OAuth)", () => {
+  // MCP の tools/call を直接送る(ステートレスなので initialize は不要)
+  async function mcpCall(headers: Record<string, string>, name: string, args: Record<string, unknown> = {}) {
+    const res = await app.request(
+      "/mcp",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          ...headers,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      },
+      prodEnv,
+    );
+    return res;
+  }
+
+  const textOf = async (res: Response) => {
+    const body = (await res.json()) as { result: { content: { text: string }[]; isError?: boolean } };
+    return { text: body.result.content[0]!.text, isError: body.result.isError ?? false };
+  };
+
+  it("JWT だけで来たリクエストはエージェントとして通り、利用者ごとに 1 体だけ自動登録される", async () => {
+    const jwt = await sign();
+    const first = await mcpCall({ [ACCESS_JWT_HEADER]: jwt }, "list_standby");
+    expect(first.status).toBe(200);
+    // エージェント専用のツールが使える(人間と判定されると forbidden になる)
+    expect(await textOf(first)).toEqual({ text: "[]", isError: false });
+
+    await mcpCall({ [ACCESS_JWT_HEADER]: await sign() }, "list_standby");
+    const agents = await listAgents(makeCtx());
+    expect(agents).toEqual([expect.objectContaining({ name: "me@example.com (Access)", accessSubject: "me@example.com" })]);
+
+    // 別の利用者は別のエージェント
+    await mcpCall({ [ACCESS_JWT_HEADER]: await sign({}, { email: "other@example.com", sub: "u2" }) }, "list_standby");
+    expect(await listAgents(makeCtx())).toHaveLength(2);
+  });
+
+  it("自動登録したエージェントで claim からレビューまで通る", async () => {
+    const p = await makeProject();
+    const t = await createTask(makeCtx(), USER, { title: "x", projectId: p.id, status: "next" });
+    await transitionTask(makeCtx(), USER, t.id, "standby");
+    const headers = { [ACCESS_JWT_HEADER]: await sign() };
+
+    const claimed = await textOf(await mcpCall(headers, "claim_task", { taskId: t.id }));
+    expect(JSON.parse(claimed.text)).toMatchObject({ status: "doing" });
+    const submitted = await textOf(await mcpCall(headers, "submit_for_review", { taskId: t.id, comment: "済" }));
+    expect(JSON.parse(submitted.text)).toMatchObject({ status: "in_review" });
+  });
+
+  it("Authorization に Access のアクセストークンが残っていても、JWT で認証する", async () => {
+    const res = await mcpCall(
+      { Authorization: "Bearer oauth:opaque-token", [ACCESS_JWT_HEADER]: await sign() },
+      "list_standby",
+    );
+    expect(res.status).toBe(200);
+    expect((await textOf(res)).isError).toBe(false);
+  });
+
+  it("service token の JWT は common_name で識別する", async () => {
+    await mcpCall({ [ACCESS_JWT_HEADER]: await sign({}, { sub: "", common_name: "abc.access" }) }, "list_standby");
+    expect(await listAgents(makeCtx())).toEqual([expect.objectContaining({ accessSubject: "abc.access" })]);
+  });
+
+  it("登録済みの Bearer トークンは今までどおり使え、JWT より優先される", async () => {
+    const agent = await makeAgent();
+    const res = await mcpCall({ Authorization: `Bearer ${agent.token}`, [ACCESS_JWT_HEADER]: await sign() }, "list_standby");
+    expect(res.status).toBe(200);
+    expect((await listAgents(makeCtx())).map((a) => a.id)).toEqual([agent.id]);
+  });
+
+  it("不正な JWT・未登録の Bearer だけ・利用者のない JWT は 401", async () => {
+    expect((await mcpCall({ [ACCESS_JWT_HEADER]: await sign({ aud: "wrong" }) }, "list_standby")).status).toBe(401);
+    expect((await mcpCall({ Authorization: "Bearer unknown" }, "list_standby")).status).toBe(401);
+    expect((await mcpCall({ [ACCESS_JWT_HEADER]: await sign({}, { sub: "" }) }, "list_standby")).status).toBe(401);
+  });
+
+  it("REST では、未登録の Bearer に有効な JWT が付いていても 401(人間に格上げしない)", async () => {
+    const res = await get(USER_ONLY, { Authorization: "Bearer unknown", [ACCESS_JWT_HEADER]: await sign() });
+    expect(res.status).toBe(401);
   });
 });

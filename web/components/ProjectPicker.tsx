@@ -20,7 +20,9 @@ export function ProjectPicker({
   const [name, setName] = useState("");
   const [condition, setCondition] = useState("");
 
-  const selectable = projects.filter((p) => p.status === "active" || p.status === "someday" || p.id === value);
+  const selectable = projects.filter(
+    (p) => p.status === "active" || p.status === "paused" || p.status === "someday" || p.id === value,
+  );
 
   if (creating) {
     return (
@@ -73,7 +75,7 @@ export function ProjectPicker({
       {selectable.map((p) => (
         <option key={p.id} value={p.id}>
           {p.name}
-          {p.status === "someday" ? "(いつか)" : ""}
+          {p.status === "paused" ? "(一時停止中)" : p.status === "someday" ? "(いつか)" : ""}
         </option>
       ))}
       <option value={NEW}>+ 新しいプロジェクト…</option>

@@ -14,6 +14,7 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
 
 export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
   active: "進行中",
+  paused: "一時停止",
   someday: "いつか",
   done: "完了",
   dropped: "手放した",

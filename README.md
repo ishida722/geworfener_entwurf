@@ -2,7 +2,7 @@
 
 仕様は [task-management-spec.md](task-management-spec.md)、実装方針は [task-management-architecture.md](task-management-architecture.md) を参照。
 
-現在は Phase 1(DB・ドメイン)、REST API、フロントエンド(React SPA)、エージェント向け MCP まで実装済み。Claude コネクタ用の OAuth は未実装。
+現在は Phase 1(DB・ドメイン)、REST API、フロントエンド(React SPA)、エージェント向け MCP まで実装済み。MCP の OAuth は Cloudflare Access の Managed OAuth に任せる(下記「Managed OAuth で接続する」)。
 
 ## ローカルで動かす
 
@@ -55,7 +55,7 @@ curl -s -X POST $API/tasks/<taskId>/transition -H 'Content-Type: application/jso
 | ボード | プロジェクト横断のカンバン(後で / 次 / エージェント待ち / 作業中 / レビュー待ち / 完了(7日))。カードをドラッグして状態の変更と優先順位の並び替えができる。列の背景(カード以外)をドラッグすると横にスクロールする |
 | Inbox | 一件ずつプロジェクトを決めて「次にやる / 後で / 捨てる」 |
 | レビュー | エージェントの作業結果を承認・差し戻し |
-| プロジェクト | 警告、進行中 / いつか / 終わったもの、プロジェクトごとのタスク |
+| プロジェクト | 警告、進行中 / 一時停止中 / いつか / 終わったもの、プロジェクトごとのタスク |
 
 タスクを押すと詳細パネルが開き、状態遷移・日付・コメント・Context・履歴を扱える。どの画面でも上部の入力欄から Inbox に追加できる。
 
@@ -66,7 +66,7 @@ PWA としてホーム画面に追加できる(HTTPS で開いたとき。Tailsc
 
 ## MCP(エージェント向け)
 
-`/mcp` で MCP サーバー(Streamable HTTP、ステートレス)を公開している。認証は REST と同じ Bearer トークン。
+`/mcp` で MCP サーバー(Streamable HTTP、ステートレス)を公開している。認証は REST と同じ Bearer トークンか、Cloudflare Access の Managed OAuth。
 
 ```sh
 # エージェントを登録してトークンを発行(token はこのときだけ返る)
@@ -76,10 +76,31 @@ curl -s -X POST http://localhost:5173/api/agents -H 'Content-Type: application/j
 claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Authorization: Bearer <token>"
 ```
 
+### Managed OAuth で接続する(Cloudflare Access 経由)
+
+Cloudflare Access の Managed OAuth を有効にすると、トークンを発行してヘッダーに書かなくても、MCP クライアントがブラウザでのログイン(OAuth)で接続できる。
+
+- Access の OAuth を通ったリクエストは、オリジンにはブラウザのログインと同じく `Cf-Access-Jwt-Assertion` 付きで届く。`/mcp` ではこれをエージェントとして扱い、利用者(JWT の email。service token は common_name)ごとに初回の接続でエージェントを自動登録する(名前は `<email> (Access)`。`GET /api/agents` で確認できる)
+- `/api` と画面では、同じ JWT を今までどおり人間として扱う
+- Managed OAuth のアクセストークンが `Authorization: Bearer` のまま届いても、登録済みのトークンでなければ無視して JWT で認証する(`/mcp` のみ)。登録済みの Bearer トークンは今までどおり使え、JWT より優先する
+
+設定と確認の手順(Cloudflare の管理画面での作業を含む):
+
+1. デプロイ前に本番 D1 にマイグレーションを適用する(`wrangler d1 migrations apply DB --remote`)
+2. Zero Trust の Access controls > Applications で entwurf のアプリを編集し、Advanced settings で Managed OAuth を有効にする。Claude Code はローカルのコールバックを使うので「Allow localhost clients」を有効にする(claude.ai のコネクタから使う場合は、そのコールバック URL を Allowed redirect URIs に追加する)
+3. `/mcp` が、自分の ID(メールアドレスなど)を許可する Allow ポリシーの対象になっていることを確認する。Service Auth だけのポリシーや Bypass では OAuth のログインができない
+4. Claude Code にヘッダーなしで登録し、`/mcp` から認証する。ブラウザでログインしたあと、`list_standby` が呼べれば接続できている
+
+```sh
+claude mcp add --transport http entwurf https://<entwurf のドメイン>/mcp
+```
+
+同じ利用者でログインした MCP クライアント(Claude Code と claude.ai など)は、同じエージェントとして扱われる。
+
 | ツール | 内容 |
 |---|---|
 | `list_standby` | 自分が取得できる standby のタスク |
-| `claim_task` | standby → doing。taskId を省略すると先頭を取る |
+| `claim_task` | standby → doing。taskId を省略すると先頭を取る(実行予定日が今日以前のもの)。taskId を指定すれば実行予定日より前でも取得できる。取得できないときはエラーに理由(他のエージェントが取得済み、プロジェクトが進行中でない など)が書かれる |
 | `get_task` | 詳細・コメント・履歴 |
 | `list_context` / `get_context` | Context の一覧(key と description)と値。file はテキスト・画像・その他(blob)として中身を返す |
 | `add_comment` | コメント(担当に関係なく、どのタスクにも書ける) |
@@ -88,6 +109,8 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 | `add_to_inbox` | inbox に追加。`body` を渡すと最初のコメントとして詳細を残せる。`projectId`・`dueOn`・`scheduledOn` も指定できる |
 | `update_task` | タイトル・プロジェクト・締切・実行予定日・状態を変更する。状態は整理(inbox → 後で / 次、後で ⇄ 次)のみ |
 | `list_projects` | プロジェクトの一覧(ID の確認用) |
+| `create_project` | プロジェクトを作成する。名前・完了条件は必須、説明・状態(進行中 / 一時停止 / いつか)は任意 |
+| `update_project` | プロジェクトの名前・完了条件・説明・状態(進行中 / 一時停止 / いつか)を変更する。完了・手放すは人間が行い、完了・手放したプロジェクトは変更できない |
 | `list_next` | 全プロジェクト横断の next |
 | `list_tasks` | 状態・プロジェクト・キーワード(タイトルとコメント本文)でタスクを一覧・検索する。すべての状態が対象 |
 
@@ -95,7 +118,7 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 
 ### エージェントに作業を頼む流れ
 
-1. 人間がタスクを「エージェントに渡す」(next → standby)。画面から渡すときは担当エージェントを指定せず、どのエージェントでも取得できる(エージェントの指定は一旦画面から外している。API の `agentId` では指定できる)。実行予定日を入れておくと、その日まで取得されない
+1. 人間がタスクを「エージェントに渡す」(next → standby)。画面から渡すときは担当エージェントを指定せず、どのエージェントでも取得できる(エージェントの指定は一旦画面から外している。API の `agentId` では指定できる)。実行予定日を入れておくと、その日まで `list_standby` と taskId を省略した `claim_task` の対象にならない(taskId を指定すれば取得できる)
 2. エージェントに「standby のタスクを取得して処理して」と頼む。Claude Code なら、`entwurf` MCP が登録されていればこの一言で動く
 3. エージェントは次の順に作業する
    1. `list_standby` で取得できるタスクを確認し、`claim_task` で取得する(standby → doing)
@@ -139,6 +162,7 @@ claude mcp add --transport http entwurf http://localhost:5173/mcp --header "Auth
 - エージェントが取得できるのは、自分宛てか担当未指定(`assignee_id` が NULL)の standby のみ
 - 「今日」は `TIME_ZONE`(既定 `Asia/Tokyo`)で判定する
 - 今日のビュー・人間のビューも、next ビューと同様に active なプロジェクトに限る
+- プロジェクトの一時停止(`paused`): 終わってはいないが、いまは動かさないプロジェクト。次の一手(next / standby / doing / in_review)のタスクがないときだけ一時停止にでき、止まったプロジェクトの警告に含めない。タスクのプロジェクト選択には出る。そのプロジェクトのタスクが next / standby / doing になった時点(起票・整理・再開・エージェントに渡す・着手・別プロジェクトからの移動)で、自動で進行中(`active`)に戻る
 
 ## ファイルの添付
 
