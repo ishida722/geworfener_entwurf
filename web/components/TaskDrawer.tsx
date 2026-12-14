@@ -14,6 +14,7 @@ import {
 import { STATUS_LABEL, timeAgo, transitionLabel } from "../labels";
 import { navigate, taskUrl } from "../router";
 import { taskPath } from "../../src/domain/taskRef";
+import { LinkifiedText, PullRequestLinks } from "./Links";
 import { ContextPanel } from "./ContextPanel";
 import { ProjectPicker } from "./ProjectPicker";
 import { Badge, Button, inputClass, Loading } from "./ui";
@@ -171,6 +172,8 @@ function TaskDetail({ id, onClose }: { id: string; onClose: () => void }) {
           <p className="text-xs text-warn sm:col-span-2">実行予定日が締切より後になっています</p>
         )}
       </div>
+
+      <PullRequestLinks bodies={task.comments.map((c) => c.body)} />
 
       <Actions task={task} />
 
@@ -508,7 +511,7 @@ function CommentItem({
           </div>
         </form>
       ) : (
-        <p className="whitespace-pre-wrap">{c.body}</p>
+        <LinkifiedText text={c.body} />
       )}
     </li>
   );

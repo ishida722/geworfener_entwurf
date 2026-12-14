@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAgents, useInReview, useTaskDetail, useTransition, type TaskWithProject } from "../api";
+import { LinkifiedText, PullRequestLinks } from "../components/Links";
 import { useOpenTask } from "../components/TaskDrawer";
 import { Button, Empty, inputClass, Loading, Section } from "../components/ui";
 import { timeAgo } from "../labels";
@@ -45,6 +46,8 @@ function ReviewItem({ task }: { task: TaskWithProject }) {
           {task.projectName} ・ {agentName}
         </div>
       </div>
+      {/* PR はコメントのどこに書かれていても拾う(直近 3 件に限らない) */}
+      <PullRequestLinks bodies={detail?.comments.map((c) => c.body) ?? []} />
       {comments.length > 0 && (
         <ul className="space-y-1.5">
           {comments.map((c) => (
@@ -52,7 +55,7 @@ function ReviewItem({ task }: { task: TaskWithProject }) {
               <div className="text-xs text-muted">
                 {c.authorType === "agent" ? agentName : "あなた"} ・ {timeAgo(c.createdAt)}
               </div>
-              <p className="whitespace-pre-wrap">{c.body}</p>
+              <LinkifiedText text={c.body} />
             </li>
           ))}
         </ul>
