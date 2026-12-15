@@ -108,7 +108,8 @@ export function createMcpServer(ctx: DomainContext, actor: Actor): McpServer {
   server.registerTool(
     "submit_for_review",
     {
-      description: "作業を終えて人間のレビューに出す(doing → in_review)。何をしたかを comment に書く",
+      description:
+        "作業を終えて人間のレビューに出す(doing → in_review)。何をしたかを comment に書く。PR を作った場合は PR の URL(https://github.com/<owner>/<repo>/pull/<番号>)を comment に含めると、レビュー画面にリンクとして表示される",
       inputSchema: { taskId, comment: z.string().optional() },
     },
     ({ taskId, comment }) => run(() => transitionTask(ctx, actor, taskId, "in_review", { comment })),
